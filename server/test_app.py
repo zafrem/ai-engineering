@@ -1,0 +1,40 @@
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import appcore
+
+
+class AppCore(unittest.TestCase):
+    def test_login_item_on_and_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(appcore.login_item_enabled(d))
+            appcore.set_login_item(True, d)
+            self.assertTrue(appcore.login_item_enabled(d))
+            appcore.set_login_item(False, d)
+            self.assertEqual(os.listdir(d), [])
+
+    def test_github_token_never_reaches_agents(self):
+        base = {"PATH": "/usr/bin", "TASKS_GITHUB_TOKEN": "inherited"}
+        settings = dict(appcore.DEFAULTS)
+        for name in appcore.SERVICES:
+            self.assertEqual(appcore.child_env(name, settings, base, token=lambda: "t")["TASKS_GITHUB_TOKEN"], "t")
+        self.assertNotIn("TASKS_GITHUB_TOKEN", appcore.child_env(name, settings, base, token=lambda: ""))
+
+    def test_token_stays_out_of_the_command_line(self):
+        run = mock.Mock(return_value=mock.Mock(returncode=0))
+        token = "github_pat_" + "a" * 30
+        appcore.set_github_token(token, run=run)
+        self.assertNotIn(token, " ".join(run.call_args.args[0]))
+        with self.assertRaises(ValueError):
+            appcore.set_github_token('x" -s other', run=run)
+
+    def test_commands(self):
+        s = appcore.Services(dict(appcore.DEFAULTS))
+        self.assertEqual(s.command("relay")[-3:], ["--run", "relay", "push"])
+        self.assertIn("--root", s.command("agents"))
+
+
+if __name__ == "__main__":
+    unittest.main()

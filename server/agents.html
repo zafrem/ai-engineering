@@ -1,0 +1,254 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'">
+<title>AI Tasks</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f8; --card: #fff; --line: #0000001a; --text: #1c1c22; --dim: #6b6b76; --accent: #4c5bd4; --ok: #1f9d63; --warn: #b7791f }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141418; --card: #1e1e24; --line: #ffffff1c; --text: #ececf1; --dim: #9a9aa6; --accent: #7b89f4; --ok: #4dde9a; --warn: #e3a84d } }
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100vh; display: flex; font: 14px/1.45 system-ui; background: var(--bg); color: var(--text) }
+  nav { width: 240px; flex: none; border-right: 1px solid var(--line); padding: 14px 10px; overflow-y: auto }
+  main { flex: 1; min-width: 0; display: flex; flex-direction: column }
+  .view { flex: 1; overflow-y: auto; padding: 20px 26px }
+  h1 { font-size: 20px; margin: 0 0 14px } h2 { font-size: 15px; margin: 0 }
+  nav h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--dim); margin: 18px 8px 6px }
+  button, input, select, textarea { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 11px }
+  button { cursor: pointer } button:disabled { opacity: .45; cursor: default }
+  .primary { background: var(--accent); border-color: var(--accent); color: #fff }
+  nav button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  nav button.on { background: var(--card) } nav button small { display: block; overflow: hidden; text-overflow: ellipsis }
+  small, .dim { color: var(--dim) }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: var(--dim) }
+  .dot.idle { background: var(--ok) } .dot.working { background: var(--warn); animation: blink 1s infinite alternate }
+  @keyframes blink { to { opacity: .25 } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 14px }
+  .head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap } .head .grow { flex: 1 }
+  .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px }
+  .cols h4 { margin: 0 0 6px; font-size: 12px; color: var(--dim) }
+  .task { border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; overflow-wrap: anywhere }
+  .task a { color: inherit; text-decoration: none } .task a:hover { text-decoration: underline }
+  .warn { border-color: var(--warn) }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+  .msg { max-width: 760px; margin: 0 auto 10px; white-space: pre-wrap; overflow-wrap: anywhere }
+  .msg.you { display: table; margin-right: max(0px, calc(50% - 380px)); max-width: 620px; background: var(--accent); color: #fff; padding: 8px 12px; border-radius: 14px }
+  .msg.tool, .msg.notice { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .msg.notice { color: var(--warn); white-space: pre-wrap }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; overflow-x: auto; margin: 6px 0; font-size: 12px }
+  .composer { border-top: 1px solid var(--line); padding: 12px 26px }
+  .composer > div { max-width: 760px; margin: 0 auto; display: flex; gap: 8px }
+  textarea { flex: 1; resize: none; height: 62px }
+  #error { background: var(--warn); color: #000; padding: 7px 26px } [hidden] { display: none !important }
+  @media (max-width: 800px) { nav { width: 170px } .cols { grid-template-columns: 1fr } }
+</style>
+<nav>
+  <button id="nav-projects">Projects</button>
+  <button id="nav-new">＋ New agent</button>
+  <h3 id="h-sessions">Agents here</h3><div id="sessions"></div>
+  <h3>In your terminals</h3><div id="detected"></div>
+</nav>
+<main>
+  <div id="error" hidden></div>
+  <div class="view" id="projects" hidden>
+    <div class="head"><h1 class="grow">Projects</h1><button id="add-open">Add project</button></div>
+    <form class="card row" id="add" hidden>
+      <input name="id" placeholder="id, e.g. my-app" required pattern="[a-z0-9][a-z0-9-]{0,39}">
+      <input name="repo" placeholder="owner/repo (optional)">
+      <input name="next" placeholder="next to-do (optional)">
+      <input name="path" placeholder="folder, e.g. ~/github/my-app (optional)" size="34">
+      <select name="status"><option value="active">active</option><option value="on_hold">on hold</option></select>
+      <button class="primary">Save</button>
+    </form>
+    <div id="warnings"></div><div id="list"><p class="dim">Loading…</p></div>
+  </div>
+  <div class="view" id="new" hidden>
+    <h1>New agent</h1>
+    <div class="card row">
+      <select id="agent"><option>claude</option><option>agy</option></select>
+      <select id="folder"></select>
+      <select id="mode"><option value="plan">Plan (don't change my files)</option><option value="edit">Edit files</option></select>
+      <button class="primary" id="start">Start</button>
+    </div>
+    <p class="dim">Only pick folders you trust. Permission requests can't be approved here yet.</p>
+  </div>
+  <div class="view" id="chat" hidden>
+    <div class="head" style="max-width:760px;margin:0 auto 14px"><h2 class="grow" id="title"></h2><small id="state"></small><button id="stop">Stop</button><button id="remove">Close</button></div>
+    <div id="log"></div>
+  </div>
+  <div class="composer" id="composer" hidden><div>
+    <textarea id="text" placeholder="Message. Enter sends, Shift+Enter for a new line."></textarea>
+    <button class="primary" id="send">Send</button>
+  </div></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e };
+if (location.hash.length > 1) { localStorage.setItem('token', location.hash.slice(1)); history.replaceState(null, '', '/') }
+
+let view = 'projects', current = null, state = {sessions: [], detected: [], folders: []};
+const seen = {};                                   // redraw only what changed
+const changed = (key, value) => { const s = JSON.stringify(value); if (seen[key] === s) return false; seen[key] = s; return true };
+const fail = message => { $('error').textContent = message; $('error').hidden = !message };
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch(path, {method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+      headers: {Authorization: 'Bearer ' + localStorage.getItem('token')}});
+  } catch { throw new Error('AI Tasks is not running. Open it again.') }
+  if (r.status === 401) throw new Error('Open this page from the menu bar: Open AI Tasks.');
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+const act = fn => async event => { if (event) event.preventDefault(); try { await fn(); fail('') } catch (e) { fail(e.message) } };
+
+function show(next, id = null) {
+  view = next; current = id; delete seen.chat;
+  if (next === 'chat') { $('log').replaceChildren(); $('title').textContent = ''; $('state').textContent = '' }
+  for (const v of ['projects', 'new', 'chat']) $(v).hidden = v !== view;
+  $('composer').hidden = view !== 'chat';
+  drawNav();
+  if (view === 'chat') { act(loadChat)(); $('text').focus() }
+}
+
+function navButton(label, note, dot, on, click) {
+  const b = el('button', '', on ? 'on' : '');
+  if (dot) b.append(el('span', '', 'dot ' + dot));
+  b.append(label);
+  if (note) b.append(el('small', note));
+  b.onclick = click;
+  return b;
+}
+function drawNav() {
+  $('nav-projects').className = view === 'projects' ? 'on' : '';
+  $('nav-new').className = view === 'new' ? 'on' : '';
+  $('h-sessions').hidden = !state.sessions.length;
+  $('sessions').replaceChildren(...state.sessions.map(s =>
+    navButton(`${s.agent} · ${s.cwd.split('/').pop()}`, s.title, s.state, s.id === current, () => show('chat', s.id))));
+  $('detected').replaceChildren(...(state.detected.length ? state.detected.map(d => {
+    const row = el('div', `${d.agent} · ${d.cwd.split('/').pop()}`, 'dim'); row.style.padding = '4px 8px';
+    row.title = `${d.cwd} (${d.tty}). View only: type into it in that terminal.`; return row;
+  }) : [el('small', 'None')]));
+}
+
+function rich(message) {                           // text only; ``` blocks become <pre>
+  const box = el('div', '', 'msg ' + message.role);
+  if (message.role !== 'agent') { box.textContent = message.text; if (message.role === 'tool') box.title = message.text; return box }
+  message.text.split('```').forEach((part, i) => {
+    if (i % 2) box.append(el('pre', part.replace(/^[\w+-]*\n/, '')));
+    else if (part.trim()) box.append(el('span', part.trim()));
+  });
+  return box;
+}
+async function loadChat() {
+  const id = current, c = await api('/api/sessions/' + id);
+  if (id !== current) return;
+  $('title').textContent = `${c.agent} in ${c.cwd.split('/').pop()}`;
+  $('state').textContent = `${c.state} · ${c.mode} mode`;
+  $('send').disabled = c.state !== 'idle';
+  $('stop').disabled = c.state === 'exited';
+  if (!changed('chat', [id, c.version, c.state])) return;
+  const box = $('chat'), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const nodes = c.messages.map(rich);
+  if (c.state === 'working') nodes.push(el('div', 'working…', 'msg tool'));
+  if (!c.messages.length) nodes.push(el('div', 'Send a message to begin.', 'msg tool'));
+  $('log').replaceChildren(...nodes);
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+
+function startIn(repo, id) {
+  const names = [repo.split('/').pop(), id];
+  return state.folders.find(f => names.includes(f.split('/').pop()));
+}
+function pickFolder(folder) {
+  if (![...$('folder').options].some(o => o.value === folder)) {        // a project deeper than the top level
+    const o = el('option', folder.split('/').pop()); o.value = folder; $('folder').append(o);
+  }
+  $('folder').value = folder;
+}
+function projectCard(p) {
+  const card = el('section', '', 'card'), head = el('div', '', 'head');
+  head.append(el('h2', p.name), el('small', p.repo, 'grow'));
+  if (p.path) head.querySelector('small').title = p.path;
+  const folder = p.path ? p.folder : startIn(p.repo, p.id);
+  if (folder) { const b = el('button', 'Start agent'); b.onclick = () => { pickFolder(folder); show('new') }; head.append(b) }
+  const pick = el('select');
+  for (const [v, l] of [['active', 'active'], ['on_hold', 'on hold'], ['closed', 'closed']]) { const o = el('option', l); o.value = v; pick.append(o) }
+  pick.value = p.status;
+  pick.onchange = act(async () => { await api('/api/projects', {id: p.id, status: pick.value}); await loadProjects() });
+  head.append(pick);
+  card.append(head);
+  if (p.path) card.append(el('small', p.path + (p.folder ? '' : ' (missing or outside the agent folder)')));
+  if (p.error) card.append(el('small', 'GitHub: ' + p.error));
+  if (p.status !== 'closed') {
+    const cols = el('div', '', 'cols');
+    for (const [key, label] of [['pending_approval', 'Pending approval'], ['in_progress', 'In progress'], ['todo', 'To do']]) {
+      const col = el('div'), tasks = p.tasks.filter(t => t.list === key);
+      col.append(el('h4', `${label} · ${tasks.length}`), ...tasks.map(t => {
+        const box = el('div', '', 'task'), link = t.url && t.url.startsWith('https://github.com/'), name = el(link ? 'a' : 'span', t.title);
+        if (link) { name.href = t.url; name.target = '_blank'; name.rel = 'noreferrer' }
+        box.append(name);
+        if (t.ci) box.append(el('br'), el('small', 'CI ' + t.ci.toLowerCase()));
+        return box;
+      }));
+      cols.append(col);
+    }
+    card.append(cols);
+  }
+  return card;
+}
+async function loadProjects() {
+  const data = await api('/api/projects');
+  if (!changed('projects', [data.projects.map(({fetched_at, ...p}) => p), data.warnings, state.folders])) return;
+  $('warnings').replaceChildren(...data.warnings.map(w => el('div', w, 'card warn')));
+  $('list').replaceChildren(...(data.projects.length ? data.projects.map(projectCard)
+    : [el('p', 'No projects yet. Choose “Add project”.', 'dim')]));
+}
+
+async function loadState() {
+  state = await api('/api/state');
+  if (changed('folders', state.folders)) {
+    const last = localStorage.getItem('folder');
+    $('folder').replaceChildren(...state.folders.map(f => { const o = el('option', f.split('/').pop()); o.value = f; return o }));
+    if (state.folders.includes(last)) $('folder').value = last;
+  }
+  if (changed('nav', [state.sessions.map(({version, ...s}) => s), state.detected])) drawNav();
+}
+
+$('nav-projects').onclick = () => { show('projects'); act(loadProjects)() };
+$('nav-new').onclick = () => show('new');
+$('add-open').onclick = () => { $('add').hidden = !$('add').hidden };
+$('add').onsubmit = act(async () => {
+  await api('/api/projects', Object.fromEntries(new FormData($('add'))));
+  $('add').reset(); $('add').hidden = true; await loadProjects();
+});
+$('start').onclick = act(async () => {
+  localStorage.setItem('folder', $('folder').value);
+  const s = await api('/api/sessions', {agent: $('agent').value, cwd: $('folder').value, mode: $('mode').value});
+  await loadState(); show('chat', s.id);
+});
+$('send').onclick = act(async () => {
+  const text = $('text').value;
+  if (!text.trim() || $('send').disabled) return;
+  $('send').disabled = true;
+  await api(`/api/sessions/${current}/message`, {text});
+  $('text').value = ''; await loadState(); await loadChat();
+});
+$('text').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('send').click() } };
+$('stop').onclick = act(async () => { await api(`/api/sessions/${current}/stop`, {}); await loadChat() });
+$('remove').onclick = act(async () => { await api(`/api/sessions/${current}/remove`, {}); show('projects'); await loadState() });
+
+show('projects');
+let ticks = 0;
+const tick = async () => {
+  try {
+    await loadState();
+    if (view === 'chat') await loadChat();
+    if (view === 'projects' && ticks % 10 === 0) await loadProjects();
+    fail('');
+  } catch (e) { fail(e.message) }
+  ticks++; setTimeout(tick, view === 'chat' ? 1000 : 3000);
+};
+tick();
+</script>

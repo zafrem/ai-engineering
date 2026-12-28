@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'">
+<title>Project status</title>
+<style>
+  :root { color-scheme: light dark }
+  body { font: 16px system-ui; margin: 12px auto; max-width: 560px; padding: 0 12px }
+  .card { border: 1px solid #8886; border-radius: 8px; padding: 10px; margin: 8px 0 }
+  .warn { border-color: #d90 }
+  small { opacity: .7 }
+  input, button { font-size: 16px; padding: 8px 12px }
+  a { color: inherit }
+</style>
+<h2>Project status</h2>
+<form id="reg" hidden><input id="code" placeholder="Pairing code" autocomplete="off"> <button>Pair</button></form>
+<p id="note"></p>
+<div id="app"></div>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e };
+const get = async path => {
+  const r = await fetch(path, {headers: {Authorization: 'Bearer ' + localStorage.getItem('token')}});
+  if (r.status === 401) { localStorage.removeItem('token'); throw new Error('Not paired') }
+  if (!r.ok) throw new Error((await r.json()).error);
+  return r.json();
+};
+const card = t => {
+  const c = el('div', '', 'card'), a = el(t.url ? 'a' : 'span', t.title);
+  if (t.url && t.url.startsWith('https://github.com/')) { a.href = t.url; a.rel = 'noreferrer'; a.target = '_blank' }
+  c.append(a, el('br'), el('small', t.id + (t.ci ? ' · CI ' + t.ci.toLowerCase() : '')));
+  return c;
+};
+let updated;
+async function load() {
+  $('reg').hidden = !!localStorage.getItem('token');
+  if (!$('reg').hidden) return;
+  try {
+    const [sum, pj] = await Promise.all([get('/v1/summary'), get('/v1/projects')]);
+    const all = await Promise.all(pj.projects.map(p => get('/v1/projects/' + p.id + '/tasks')));
+    const nodes = sum.warnings.map(w => el('div', w, 'card warn'));
+    if (!pj.projects.length) nodes.push(el('p', 'No projects yet.'));
+    pj.projects.forEach((p, i) => {
+      nodes.push(el('h3', p.name + (p.status === 'active' ? '' : ' (' + p.status.replace('_', ' ') + ')')));
+      nodes.push(el('small', `In progress ${p.counts.in_progress} · Pending approval ${p.counts.pending_approval} · To do ${p.counts.todo}`));
+      for (const [key, label] of [['pending_approval', 'Pending approval'], ['in_progress', 'In progress'], ['todo', 'To do']]) {
+        const tasks = all[i].tasks.filter(t => t.list === key);
+        if (tasks.length) nodes.push(el('h4', label), ...tasks.map(card));
+      }
+    });
+    $('app').replaceChildren(...nodes);
+    updated = new Date(sum.updated_at * 1000);
+    $('note').textContent = 'Updated ' + updated.toLocaleTimeString();
+  } catch (e) {
+    $('reg').hidden = !!localStorage.getItem('token');
+    $('note').textContent = e.message + (updated ? ' · showing old data from ' + updated.toLocaleTimeString() : '');
+  }
+}
+$('reg').onsubmit = async ev => {
+  ev.preventDefault();
+  const r = await fetch('/v1/devices/register', {method: 'POST', body: JSON.stringify({code: $('code').value})});
+  const j = await r.json();
+  if (j.token) { localStorage.setItem('token', j.token); $('note').textContent = ''; load() } else $('note').textContent = j.error;
+};
+load(); setInterval(load, 30000);
+</script>

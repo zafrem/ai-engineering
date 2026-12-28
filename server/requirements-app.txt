@@ -1,0 +1,2 @@
+rumps>=0.4,<0.5
+pyinstaller>=6,<7

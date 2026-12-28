@@ -1,0 +1,5 @@
+pipeline.json
+command.json
+__pycache__/
+.venv/
+work/
