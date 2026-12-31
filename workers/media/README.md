@@ -4,12 +4,19 @@ Runs the short-video pipeline described in `docs/SRS.md` (Media Production Proce
 
 ## Setup
 
+Needs Google Chrome, `ffmpeg`, and your own Google account with access to Gemini and Flow.
+The automation finds buttons by their labels. **English is the default.** For a Korean Google account, set
+`"ui_language": "ko"` in `~/.ai-tasks/media.json`. The English labels have not been run yet; if a step cannot
+find a button, override it with `"labels": {"key": "text"}` (keys are in `ui.py`). Log messages are in Korean.
+
 ```
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python flow_login.py     # log in once; the session is kept in ~/.desk-buddy/flow-profile
+.venv/bin/python flow_login.py                              # log in once
+python3 ../../server/media_setup.py use ~/my-channel        # your video folder; an empty one gets the template
+python3 ../../server/media_setup.py check E01-1
 ```
 
-The scripts re-run themselves with this environment, so afterwards `python3 produce.py ...` works.
+The video folder's layout and file formats are described in its `README.md` (template: `templates/video-project/`).
 
 ## Use
 
@@ -22,7 +29,7 @@ python3 produce.py M02-1 --yes-flow       # continue through clips and render wi
 
 Unattended behaviour:
 
-- Cuts without a prompt in `keyframes.md` are drawn locally by `flow-science/scripts/render_mNN_frames.py` (missing files only).
+- Cuts without a prompt in `keyframes.md` are drawn locally by `<video folder>/scripts/render_mNN_frames.py` (missing files only).
 - A clip that was submitted to Flow is recorded first and only collected afterwards, so it is not generated (and charged) twice. It is resubmitted only after the collect step times out.
 - Voices set to `gemini-tts-*` in `episode.json` use Gemini TTS (`GEMINI_API_KEY`, cached per line, daily request limit applies).
 - An episode with `narrate.py` and no `episode.json` (M01-1) gets its sound from that script.
@@ -40,7 +47,9 @@ python3 produce_daemon.py pair --name phone --kind android --verified
 
 See the header of `produce_daemon.py` for the `/v1` endpoints. Start and approve commands are accepted only from devices registered as verified; an ESP32 is never verified.
 
-## Paths and state
+## Settings and state
 
-- Set `PRODUCE_FLOW_ROOT` to the folder that holds `videos/`, `characters/`, `scenario/` and `scripts/`, for example `export PRODUCE_FLOW_ROOT="$HOME/path/to/project"`. `PRODUCE_VIDEOS_DIR` overrides the videos folder only (see `paths.py`).
-- Login session, device list, and evidence log are kept in `~/.desk-buddy/` (the name is kept so the existing login stays valid).
+- The video folder is saved in `~/.ai-tasks/media.json` (also set from the menu bar: **Settings → Set video folder…**).
+- `id`, `name`, `languages` and `characters` come from `<video folder>/media.json`; `~/.ai-tasks/media.json` may override them.
+- `PRODUCE_FLOW_ROOT` and `PRODUCE_VIDEOS_DIR` override the folders (see `paths.py`).
+- Login session, device list, and evidence log are kept in `~/.desk-buddy/` (the name is kept so an existing login stays valid).

@@ -1,0 +1,12 @@
+{
+ "site": "https://your-blog.example.com",
+ "username": "your-wordpress-user",
+ "password_env": "WP_APP_PASSWORD",
+ "languages": {
+  "en": { "categories": [], "min_chars": 500 },
+  "ko": { "categories": [], "min_chars": 300 }
+ },
+ "require_all_languages": false,
+ "min_external_links": 1,
+ "avoid_words": ["game-changing", "revolutionary"]
+}

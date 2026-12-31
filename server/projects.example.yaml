@@ -1,12 +1,13 @@
 # Copy to ~/.ai-tasks/projects.yaml (or keep it in a private repo and pass --projects).
-# Never commit your real list to this public repository.
+# Keep your real list out of any public repository.
 projects:
   - id: ai-engineering          # lowercase letters, digits, hyphens
     name: AI Engineering
-    repo: zafrem/ai-engineering # owner/name on GitHub
+    repo: your-name/your-repo   # owner/name on GitHub (optional)
     purpose: Task server and workers
     status: active              # active | on_hold | closed
     priority: 10                # higher comes first
     next: Show project status on the phone
     process: code
+    test: cd server && .venv/bin/python -m unittest   # QA command, run by the server (optional)
     path: ~/github/ai-engineering   # local folder (optional); never sent to the relay or devices

@@ -1,0 +1,25 @@
+# Coding rules applied to every project. Override or add rules in ~/.ai-tasks/rules.yaml (all projects)
+# or ~/.ai-tasks/rules/<project id>.yaml. Same id replaces the rule; "disabled: true" turns it off.
+#
+# check: tests | evidence | new_function_needs_test | command (with run:)   -> the server checks it
+# guide: text                                     -> told to the writer, judged by the verifier
+# on_fail: redo (back to the writer) | human       stage: ai_verify (default) | qa_verify
+rules:
+  - id: tests-pass
+    title: The project's tests pass
+    check: tests
+    on_fail: redo
+  - id: new-function-needs-test
+    title: A new public Python function has a test that names it
+    check: new_function_needs_test
+    on_fail: redo
+  - id: evidence
+    title: The writer leaves current evidence
+    check: evidence
+    on_fail: human
+  - id: follow-style
+    title: Follow the existing code
+    guide: Follow the naming, structure and comment style of the surrounding code. Change only what the task needs.
+  - id: no-secrets
+    title: No secrets in code
+    guide: Never put passwords, tokens or keys in code, tests or evidence.

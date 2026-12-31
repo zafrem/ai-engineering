@@ -1,0 +1,6 @@
+videos/**/frames/
+videos/**/clips/
+videos/**/*.mp4
+videos/**/.*_state.json
+videos/**/fail_*.png
+__pycache__/

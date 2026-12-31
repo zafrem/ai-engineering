@@ -8,7 +8,7 @@ import yaml
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 STATUSES = ("active", "on_hold", "closed")
-FIELDS = ("id", "name", "repo", "purpose", "status", "priority", "next", "process", "path")
+FIELDS = ("id", "name", "repo", "purpose", "status", "priority", "next", "process", "path", "test")
 
 
 def validate(raw):
@@ -43,7 +43,7 @@ def validate(raw):
                 path = "~" + path[len(home):]            # keep the user name out of the file
         out.append({"id": pid, "name": str(p.get("name") or pid), "repo": repo,
                     "purpose": str(p.get("purpose") or ""), "status": status, "priority": priority,
-                    "next": str(p.get("next") or ""), "process": str(p.get("process") or "code"), "path": path})
+                    "next": str(p.get("next") or ""), "process": str(p.get("process") or "code"), "path": path, "test": str(p.get("test") or "")})
     return out
 
 

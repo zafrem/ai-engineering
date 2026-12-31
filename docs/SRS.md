@@ -175,6 +175,23 @@ The number in the Stage column refers to the release stages in Section 8.
 | FR-18 | A rejection records the reason, and the card returns to the development stage | 1 |
 | FR-19 | Only approved commits are deployed, and the deployment result and rollback method are recorded | 3 |
 
+### Agent Work Verification
+
+Work done by an agent is checked before the owner accepts it. This is an aid to the owner's approval (FR-16), not a replacement for it.
+
+| ID | Requirement | Stage |
+| --- | --- | --- |
+| FR-60 | For a project's uncommitted and unpushed changes, a reviewer agent that did not write them reviews the diff in a read-only mode and gives a verdict of pass or changes needed. The diff is treated as data (NFR-05) | 1 |
+| FR-61 | QA runs the project's test command. The server runs it and records the exit code and output itself. The command is set by the owner in the project list, never by an agent or the web page | 1 |
+| FR-62 | A check passes only if the tests pass and the review passes on the same code. If the code changes, the result is marked outdated (as in FR-17) | 1 |
+| FR-63 | A review that could not see the whole change (too large, or files withheld as possible secrets) cannot pass | 1 |
+| FR-64 | Findings can be sent back to the writing agent for fixing, only when the owner chooses to (FR-18) | 1 |
+| FR-65 | Every agent that changes files writes evidence: specific claims, how to check each one, and what it did not check (`work-evidence` skill). Without current evidence the work cannot pass | 1 |
+| FR-66 | The verifier shares no context with the writer: a new process in an empty folder, without memory, project instructions or tools, given only the owner's goal, the changes, the evidence and the server's test output | 1 |
+| FR-67 | The result says who acts next: pass; redo by the agent (tests failed); or a person (cannot be checked, or the tests and verifier disagree). It does not depend on an agent judging whether something is unclear | 1 |
+
+Until sandboxes exist (NFR-03), QA runs the changed code directly on the owner's Mac. It therefore starts only when the owner asks.
+
 ### Knowledge Base and Golden Cases
 
 | ID | Requirement | Stage |
@@ -240,6 +257,32 @@ Because the Clips stage spends credits, the frame-review approval is also the cr
 | FR-45 | A step counts as finished only if the server's own check of its output passes. Success reported by the worker or the web service is not enough | 1 |
 | FR-46 | Running the task again resumes from the last finished cut. A generation that has already started is picked up, and credits are not spent twice for the same cut | 1 |
 | FR-47 | Anything the pipeline creates in an external service, such as a chat or project, is recorded by its identifier, and only those items are deleted after use. Items created by other means are never deleted | 1 |
+
+**Staged tasks and coding rules.**
+
+| ID | Requirement | Stage |
+| --- | --- | --- |
+| FR-71 | A task moves through Backlog, Curating, Planning, Executing, AI Verify, Review, QA Verify, Deploying, Done. Only the server moves it | 1 |
+| FR-72 | Coding rules are checked by the server or given to the agents as guidance. Rule files are outside the project folder | 1 |
+| FR-73 | A person approves the start (the plan as read) and reviews the result (the changes as verified). Changed files cancel a review approval | 1 |
+| FR-74 | A failed check returns the task to the writer, at most 3 times, then a person decides | 1 |
+| FR-75 | Each task is shown as a vertical timeline with the log and results of every stage | 1 |
+| FR-76 | Deploying performs a configured deployment (not built: the stage records that nothing was deployed) | 2 |
+
+**Setup for any user.** Nothing personal is in this repository.
+
+| ID | Requirement | Stage |
+| --- | --- | --- |
+| FR-68 | The video project folder is chosen by the user (menu bar or command line) and saved on the Mac. Channel name, languages and character sheets come from that folder's `media.json` | 1 |
+| FR-69 | An empty folder is filled from a template that documents the file formats and includes a working renderer. A folder that already has other files is never written into | 1 |
+| FR-70 | The website automation uses English labels by default. Korean, and single-label overrides, are settings | 1 |
+
+**Blog posts.**
+
+| ID | Requirement | Stage |
+| --- | --- | --- |
+| FR-77 | The blog folder is chosen by the user; an empty folder is filled from a template with a default post format and writing rules | 1 |
+| FR-78 | Posts are checked against the folder's rules and uploaded to WordPress only as drafts. Published posts are not changed. The password comes from an environment variable | 1 |
 
 **Trust model for media workers.** A media worker is fixed code kept in the server's repository. It is not an agent, makes no decisions with a language model, and is not driven by instructions found on the web pages it operates. It cannot run in the sandbox of NFR-03, because it needs the owner's logged-in browser session. In place of NFR-01 and NFR-03:
 

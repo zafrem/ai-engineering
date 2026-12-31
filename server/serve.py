@@ -103,7 +103,7 @@ def main(argv=None):
     sub.add_parser("revoke").add_argument("device_id")
     p = sub.add_parser("project")
     p.add_argument("id")
-    for f in ("name", "repo", "purpose", "next", "process", "path"):
+    for f in ("name", "repo", "purpose", "next", "process", "path", "test"):
         p.add_argument(f"--{f}")
     p.add_argument("--status", choices=projects.STATUSES)
     p.add_argument("--priority", type=int)

@@ -1,0 +1,15 @@
+{
+ "episode_id": "E01-1",
+ "voices": { "ko": "Yuna", "en": "Samantha" },
+ "timeline": [ { "cut": 1, "dur": 4.0 }, { "cut": 2, "dur": 4.0 } ],
+ "languages": {
+  "ko": {
+   "voice_lines": [ { "cut": 1, "text": "작은 씨앗 하나를 심어요." }, { "cut": 2, "text": "싹이 올라왔어요!" } ],
+   "overlays": { "1": "씨앗 심기", "2": "싹 트기" }
+  },
+  "en": {
+   "voice_lines": [ { "cut": 1, "text": "We plant one tiny seed." }, { "cut": 2, "text": "A sprout appears!" } ],
+   "overlays": { "1": "Plant", "2": "Sprout" }
+  }
+ }
+}

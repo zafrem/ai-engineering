@@ -7,11 +7,11 @@
 """
 import os, re, json, time, hashlib, subprocess
 import paths
+from ui import label
 
 PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
 # 키프레임 문서에서 이 토큰이 쓰이면 해당 캐릭터 시트를 레퍼런스로 올린다
-TOKEN_REFS = {"STEVIN": "stevin-sheet-v2.png", "HOST": "knoflow-host-sheet-v2.png"}
-ERROR_PATTERNS = ("encountering an error", "encountered an error", "hard time fulfilling", "can't generate that image", "image generation isn't available", "can I help you with something else", "오류가 발생했", "문제가 발생했")
+ERROR_PATTERNS = ("encountering an error", "encountered an error", "hard time fulfilling", "can't generate that image", "image generation isn't available", "help you with something else", "wasn't able to generate", "unable to generate the image", "tool call limit", "오류가 발생했", "문제가 발생했")
 
 
 class LimitError(Exception):
@@ -28,8 +28,9 @@ def parse_keyframes(path):
     """{컷번호: {"prompt": 영문 프롬프트, "ref": 레퍼런스 파일 또는 None}}"""
     t = open(path, encoding="utf-8").read()
     out = {}
+    refs = paths.settings()["characters"]        # token name -> file in characters/
     m = re.search(r"```\n(STYLE.*?)```", t, re.S)
-    if m:                                    # 형식 A (M02-1): 공통 토큰 블록 + '## 컷 N.' + **Keyframe** 코드블록
+    if m:                                    # 형식 A (M02-1): 공통 토큰 블록 + '## Cut N.' + **Keyframe** 코드블록
         tok = {}
         for line in m.group(1).split("\n"):
             if "=" in line and line.strip():
@@ -37,11 +38,11 @@ def parse_keyframes(path):
                 tok[k.strip()] = v.strip().rstrip(",")
         if "FRACTION_TOKENS" in tok:
             tok.setdefault("FRACTION_SOLDIERS", tok["FRACTION_TOKENS"])
-        for mm in re.finditer(r"## 컷 (\d+)\..*?\*\*Keyframe\*\*\n```\n(.*?)\n```", t, re.S):
+        for mm in re.finditer(r"## (?:Cut|컷) (\d+)\..*?\*\*Keyframe\*\*\n```\n(.*?)\n```", t, re.S):
             p, ref = mm.group(2), None
-            for k in ("STEVIN", "HOST"):
+            for k, sheet in refs.items():
                 if "{" + k + "}" in p and k in tok:
-                    ref = TOKEN_REFS[k]
+                    ref = sheet
             for k, v in tok.items():
                 p = p.replace("{" + k + "}", v)
             out[int(mm.group(1))] = {"prompt": p, "ref": ref}
@@ -51,7 +52,7 @@ def parse_keyframes(path):
             ref = note.split("Reference:", 1)[1].strip() if "Reference:" in note else None
             out[int(mm.group(1))] = {"prompt": mm.group(3), "ref": ref}
     if not out:
-        raise RuntimeError(f"키프레임 프롬프트를 찾지 못했습니다: {path} (지원 형식: '## 컷 N.' + Keyframe 블록, 또는 '### cutNN.png' + 한 줄)")
+        raise RuntimeError(f"키프레임 프롬프트를 찾지 못했습니다: {path} (지원 형식: '## Cut N.' + Keyframe 블록, 또는 '### cutNN.png' + 한 줄)")
     suffix = " Vertical 9:16 portrait image, leave the top third of the frame calm and uncluttered."
     for v in out.values():
         if "9:16" not in v["prompt"][-120:]:
@@ -105,12 +106,21 @@ def _error_count(pg):
     return sum(txt.count(p) for p in ERROR_PATTERNS)
 
 
+def _image_mode(pg):
+    """이미지 만들기 모드를 켠다. 이미 켜져 있으면 손대지 않는다 (메뉴를 다시 누르면 꺼진다). 켜지지 않으면 오류."""
+    on = pg.get_by_role("button", name=label("image_deselect"))
+    if on.count():
+        return
+    pg.get_by_role("button", name=label("upload_tools")).first.click(); pg.wait_for_timeout(900)
+    pg.locator(f"text={label('create_image')} >> visible=true").first.click(); pg.wait_for_timeout(1200)
+    on.first.wait_for(timeout=15000)
+
+
 def _one(pg, ep, cut, spec, dest, log, new_chat=False):
     prompt, ref = spec["prompt"], spec["ref"]
     if new_chat or not ep.get("chat_url"):
         pg.goto("https://gemini.google.com/app", wait_until="domcontentloaded"); pg.wait_for_timeout(4500)
-        pg.get_by_role("button", name="업로드 및 도구").first.click(); pg.wait_for_timeout(900)
-        pg.locator("text=이미지 만들기 >> visible=true").first.click(); pg.wait_for_timeout(1200)
+        _image_mode(pg)
         first = True
     else:
         pg.goto(ep["chat_url"], wait_until="domcontentloaded"); pg.wait_for_timeout(6000)
@@ -119,13 +129,11 @@ def _one(pg, ep, cut, spec, dest, log, new_chat=False):
     n0 = len(_big(pg))
     if ref:
         refp = ref if os.path.isabs(ref) else paths.flow_root() + "characters/" + ref
-        pg.get_by_role("button", name="업로드 및 도구").first.click(); pg.wait_for_timeout(900)
+        pg.get_by_role("button", name=label("upload_tools")).first.click(); pg.wait_for_timeout(900)
         with pg.expect_file_chooser() as fc:
-            pg.locator("text=파일 업로드 >> visible=true").first.click()
+            pg.locator(f"text={label('upload_files')} >> visible=true").first.click()
         fc.value.set_files(refp); pg.wait_for_timeout(4000)
-    if ref or not first:     # 업로드하면 이미지 모드가 풀리고, 이어 보낼 때는 꺼져 있어 글로만 답할 수 있다
-        pg.get_by_role("button", name="업로드 및 도구").first.click(); pg.wait_for_timeout(900)
-        pg.locator("text=이미지 만들기 >> visible=true").first.click(); pg.wait_for_timeout(1200)
+    _image_mode(pg)     # 업로드/이어 보내기 뒤에도 켜져 있는지 전송 직전에 확인
     pre = "" if first else "Next image in this same chat, same art style. "
     if ref:
         pre += "Use the attached character sheet as the exact reference for the character's face, costume and proportions. "
@@ -160,7 +168,7 @@ def _one(pg, ep, cut, spec, dest, log, new_chat=False):
     im = _big(pg)[-1]; im.scroll_into_view_if_needed(); im.hover(); pg.wait_for_timeout(600)
     b = im.bounding_box(); pg.mouse.click(b["x"] + b["width"] - 18, b["y"] + 18); pg.wait_for_timeout(1000)
     with pg.expect_download(timeout=60000) as d:
-        pg.locator("text=다운로드 >> visible=true").first.click()
+        pg.locator(f"text={label('download')} >> visible=true").first.click()
     d.value.save_as(dest)
 
 
@@ -192,14 +200,22 @@ def generate_frames(ep_dir, cuts, ep_state, log, new_chat_cuts=()):
                 tmp = dest + ".part"
                 try:
                     _one(pg, ep_state, n, specs[n], tmp, log, new_chat=(n in new_chat_cuts))
-                except (LimitError, CutFailed):
-                    raise
                 except Exception as e:
+                    try:        # 원인을 볼 수 있게 실패한 순간의 화면을 남긴다
+                        pg.screenshot(path=os.path.join(ep_dir, f"fail_cut{n:02d}.png"))
+                    except Exception:
+                        pass
+                    if isinstance(e, (LimitError, CutFailed)):
+                        raise
                     raise CutFailed(n, f"{type(e).__name__}: {str(e)[:120]}")
                 bad = validate_frame(tmp, [x for x in allp if x != dest])
                 if bad:
                     os.remove(tmp); raise CutFailed(n, bad)
                 os.replace(tmp, dest); made.append(n); log(f"frames: cut{n:02d}.png 저장 ({os.path.getsize(dest)//1024}KB)")
+                url = ep_state.get("chat_url")
+                if url and url not in ep_state.setdefault("ok_chats", []):
+                    ep_state["ok_chats"].append(url)     # 그림을 정상적으로 받은 채팅
+            _delete_done(pg, ep_state, log)
         finally:
             ctx.close()
     return made
@@ -210,15 +226,32 @@ def delete_chat(pg, url):
     if not re.search(r"gemini\.google\.com/app/[0-9a-f]{8,}$", url):
         return False
     pg.goto(url, wait_until="domcontentloaded"); pg.wait_for_timeout(6000)
-    pg.get_by_role("button", name="대화 작업 메뉴 열기").first.click(); pg.wait_for_timeout(900)
-    pg.locator("text=삭제 >> visible=true").first.click(); pg.wait_for_timeout(1500)
+    pg.get_by_role("button", name=label("chat_menu")).first.click(); pg.wait_for_timeout(900)
+    pg.locator(f"text={label('delete')} >> visible=true").first.click(); pg.wait_for_timeout(1500)
     # 확인 대화상자의 삭제 버튼
     dlg = pg.locator("mat-dialog-container, [role=dialog]")
     if dlg.count():
-        dlg.locator("button:has-text('삭제')").last.click()
+        dlg.locator(f"button:has-text('{label('delete')}')").last.click()
     pg.wait_for_timeout(3000)
     pg.goto(url, wait_until="domcontentloaded"); pg.wait_for_timeout(5000)   # 삭제됐다면 첫 화면으로 돌아온다
     return url.rsplit("/", 1)[1] not in pg.url
+
+
+def _delete_done(pg, ep_state, log):
+    """그림을 받은 채팅을 지운다. 삭제에 실패해도 생성 결과는 그대로 두고, 목록에 남겨 다음에 다시 지운다."""
+    for u in list(ep_state.get("ok_chats", [])):
+        try:
+            gone = delete_chat(pg, u)
+        except Exception as e:
+            gone = False; log(f"frames: 채팅 삭제 오류 {type(e).__name__}: {str(e)[:100]}")
+        if not gone:
+            log(f"frames: 채팅 삭제 실패 ({u.rsplit('/',1)[1]})"); continue
+        log(f"frames: Gemini 채팅 삭제 완료 ({u.rsplit('/',1)[1]})")
+        ep_state["ok_chats"].remove(u)
+        if u in ep_state.get("chats", []):
+            ep_state["chats"].remove(u)
+        if ep_state.get("chat_url") == u:
+            ep_state.pop("chat_url")
 
 
 def delete_chats(urls, log):

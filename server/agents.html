@@ -39,10 +39,26 @@
   .composer > div { max-width: 760px; margin: 0 auto; display: flex; gap: 8px }
   textarea { flex: 1; resize: none; height: 62px }
   #error { background: var(--warn); color: #000; padding: 7px 26px } [hidden] { display: none !important }
+  .narrow { max-width: 720px; margin: 0 auto 16px }
+  .timeline { list-style: none; max-width: 720px; margin: 0 auto; padding: 0 }
+  .timeline > li { position: relative; padding: 0 0 18px 30px }
+  .timeline > li::before { content: ''; position: absolute; left: 7px; top: 18px; bottom: 0; border-left: 2px solid var(--line) }
+  .timeline > li:last-child::before { display: none }
+  .timeline > li::after { content: ''; position: absolute; left: 2px; top: 4px; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--dim); background: var(--bg) }
+  .timeline > li.passed::after { background: var(--ok); border-color: var(--ok) }
+  .timeline > li.current::after { background: var(--accent); border-color: var(--accent) }
+  .timeline > li.current.waiting::after { background: var(--warn); border-color: var(--warn) }
+  .timeline > li.current.running::after { animation: blink 1s infinite alternate }
+  .timeline h3 { margin: 0; font-size: 15px } .timeline li.future h3 { color: var(--dim); font-weight: 400 }
+  .timeline details { margin-top: 6px } .timeline summary { cursor: pointer; color: var(--dim) }
+  .timeline pre { white-space: pre-wrap; max-height: 320px; overflow: auto }
+  .panel textarea { width: 100%; margin: 8px 0 } #task-add textarea { width: 100%; margin: 6px 0 }
+  .badge { font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px }
   @media (max-width: 800px) { nav { width: 170px } .cols { grid-template-columns: 1fr } }
 </style>
 <nav>
   <button id="nav-projects">Projects</button>
+  <button id="nav-tasks">Tasks</button>
   <button id="nav-new">＋ New agent</button>
   <h3 id="h-sessions">Agents here</h3><div id="sessions"></div>
   <h3>In your terminals</h3><div id="detected"></div>
@@ -71,6 +87,37 @@
     </div>
     <p class="dim">Only pick folders you trust. Permission requests can't be approved here yet.</p>
   </div>
+  <div class="view" id="tasks" hidden>
+    <div class="head"><h1 class="grow">Tasks</h1><button id="task-add-open">New task</button></div>
+    <form class="card" id="task-add" hidden>
+      <div class="row"><select name="project" required></select><input name="title" placeholder="Title" required size="40"></div>
+      <textarea name="goal" placeholder="Goal: what should be different when this is done?" required></textarea>
+      <textarea name="done" placeholder="Done when… (optional)"></textarea>
+      <div class="row">
+        <label>Writer <select name="agent"><option>claude</option><option>agy</option></select></label>
+        <label>Verifier <select name="verifier"><option>claude</option><option>agy</option></select></label>
+        <label><input type="checkbox" name="quick"> Small task (skip curating and planning)</label>
+        <button class="primary">Create</button>
+      </div>
+    </form>
+    <div id="task-list"></div>
+  </div>
+  <div class="view" id="task" hidden>
+    <div class="head narrow"><h2 class="grow" id="task-title"></h2><button id="task-stop">Stop</button></div>
+    <ol class="timeline" id="timeline"></ol>
+  </div>
+  <div class="view" id="check" hidden>
+    <div class="head"><h1 class="grow" id="check-title">Verification</h1></div>
+    <div class="card">
+      <div class="row">
+        <label>Verifier <select id="reviewer"><option>claude</option><option>agy</option></select></label>
+        <input id="goal" placeholder="What should the change do? (optional)" size="48">
+        <button class="primary" id="check-run">Verify</button>
+      </div>
+      <p class="dim" id="test-note"></p>
+    </div>
+    <div id="check-result"></div>
+  </div>
   <div class="view" id="chat" hidden>
     <div class="head" style="max-width:760px;margin:0 auto 14px"><h2 class="grow" id="title"></h2><small id="state"></small><button id="stop">Stop</button><button id="remove">Close</button></div>
     <div id="log"></div>
@@ -88,7 +135,12 @@ if (location.hash.length > 1) { localStorage.setItem('token', location.hash.slic
 let view = 'projects', current = null, state = {sessions: [], detected: [], folders: []};
 const seen = {};                                   // redraw only what changed
 const changed = (key, value) => { const s = JSON.stringify(value); if (seen[key] === s) return false; seen[key] = s; return true };
-const fail = message => { $('error').textContent = message; $('error').hidden = !message };
+let pollError = false;                             // a refresh must not wipe the error of something you clicked
+const fail = (message, fromPoll = false) => {
+  if (fromPoll && !message && !pollError) return;
+  pollError = fromPoll && !!message;
+  $('error').textContent = message; $('error').hidden = !message;
+};
 
 async function api(path, body) {
   let r;
@@ -106,7 +158,7 @@ const act = fn => async event => { if (event) event.preventDefault(); try { awai
 function show(next, id = null) {
   view = next; current = id; delete seen.chat;
   if (next === 'chat') { $('log').replaceChildren(); $('title').textContent = ''; $('state').textContent = '' }
-  for (const v of ['projects', 'new', 'chat']) $(v).hidden = v !== view;
+  for (const v of ['projects', 'new', 'tasks', 'task', 'check', 'chat']) $(v).hidden = v !== view;
   $('composer').hidden = view !== 'chat';
   drawNav();
   if (view === 'chat') { act(loadChat)(); $('text').focus() }
@@ -123,6 +175,7 @@ function navButton(label, note, dot, on, click) {
 function drawNav() {
   $('nav-projects').className = view === 'projects' ? 'on' : '';
   $('nav-new').className = view === 'new' ? 'on' : '';
+  $('nav-tasks').className = view === 'tasks' || view === 'task' ? 'on' : '';
   $('h-sessions').hidden = !state.sessions.length;
   $('sessions').replaceChildren(...state.sessions.map(s =>
     navButton(`${s.agent} · ${s.cwd.split('/').pop()}`, s.title, s.state, s.id === current, () => show('chat', s.id))));
@@ -161,6 +214,154 @@ function startIn(repo, id) {
   const names = [repo.split('/').pop(), id];
   return state.folders.find(f => names.includes(f.split('/').pop()));
 }
+let checking = null;                                // the project on the Review & QA view
+function openCheck(p) {
+  checking = p;
+  $('check-title').textContent = 'Verification · ' + p.name;
+  $('test-note').textContent = p.test
+    ? `QA runs "${p.test}" in ${p.path}. This runs the project's code on your Mac without a sandbox, so read unfamiliar changes first.`
+    : `No test command, so the result will need a person. Set one in a terminal: serve.py project ${p.id} --test "…"`;
+  $('goal').value = p.next || '';
+  $('check-result').replaceChildren(); delete seen.check;
+  show('check');
+  act(loadCheck)();
+}
+function sendBack(check) {
+  const parts = ['Fix the problems found by verification below, then rewrite the evidence file.'];
+  if (check.tests && !check.tests.passed) parts.push(`Test command "${check.tests.command}" failed:\n${check.tests.output.slice(-4000)}`);
+  if (check.review) parts.push('Review:\n' + check.review.text.slice(-12000));
+  return parts.join('\n\n');
+}
+async function loadCheck() {
+  const p = checking, {check} = await api('/api/checks/' + p.id);
+  if (p !== checking) return;
+  $('check-run').disabled = !!check && check.state === 'running';
+  if (!changed('check', [p.id, check])) return;
+  const out = $('check-result');
+  if (!check) return out.replaceChildren(el('p', 'Not checked yet.', 'dim'));
+  if (check.state === 'running') return out.replaceChildren(el('p', `Checking ${check.files.length} files… this can take a few minutes.`, 'dim'));
+  const head = el('div', '', 'card' + (check.passed && !check.outdated ? '' : ' warn'));
+  head.append(el('h2', check.outdated ? 'Outdated: the code changed after this check' : check.passed ? 'Passed' : check.outcome === 'redo' ? 'Redo: back to the agent' : 'Needs you'));
+  if (check.reason) head.append(el('div', check.reason));
+  head.append(el('small', `${check.files.length} files · ${new Date(check.finished * 1000).toLocaleString()}`));
+  if (check.skipped.length) head.append(el('div', 'Not reviewed (secret-like, binary or link): ' + check.skipped.join(', '), 'dim'));
+  if (check.truncated) head.append(el('div', 'The change was too large; only the first part was reviewed.', 'dim'));
+  if (check.error) head.append(el('div', 'Error: ' + check.error));
+  const nodes = [head];
+  const ev = el('div', '', 'card');
+  ev.append(el('h2', 'Evidence from the writing agent'), el('pre', check.evidence || check.evidence_problem));
+  ev.lastChild.style.whiteSpace = 'pre-wrap';
+  nodes.push(ev);
+  if (check.tests) {
+    const c = el('div', '', 'card');
+    c.append(el('h2', `QA: ${check.tests.passed ? 'tests passed' : 'tests failed'}`),
+      el('small', `${check.tests.command} · exit ${check.tests.code ?? check.tests.note}`), el('pre', check.tests.output || '(no output)'));
+    nodes.push(c);
+  }
+  if (check.review) {
+    const c = el('div', '', 'card');
+    c.append(el('h2', `Independent verifier (${check.review.agent}): ${check.review.verdict}`), el('pre', check.review.text));
+    c.lastChild.style.whiteSpace = 'pre-wrap';
+    nodes.push(c);
+  }
+  const writer = state.sessions.find(s => s.cwd === p.folder && s.mode === 'edit' && s.state === 'idle');
+  if (!check.passed && !check.outdated) {
+    if (writer) {
+      const b = el('button', `Send findings to ${writer.agent} to fix`, 'primary');
+      b.onclick = act(async () => { await api(`/api/sessions/${writer.id}/message`, {text: sendBack(check)}); await loadState(); show('chat', writer.id) });
+      nodes.push(b);
+    } else nodes.push(el('p', 'To have an agent fix these, start one for this project in Edit mode, then come back.', 'dim'));
+  }
+  out.replaceChildren(...nodes);
+}
+// ---------------- tasks ----------------
+const STAGES = [['backlog', 'Backlog', ''], ['curating', 'Curating', 'agent'], ['planning', 'Planning', 'agent, then you approve the start'],
+  ['executing', 'Executing', 'writer agent'], ['ai_verify', 'AI Verify', 'tests, rules, independent verifier'], ['review', 'Review', 'you'],
+  ['qa_verify', 'QA Verify', 'QA rules, or you try it'], ['deploying', 'Deploying', 'server'], ['done', 'Done', '']];
+const stageName = id => STAGES.find(s => s[0] === id)[1];
+let openTask = null;
+
+async function loadTasks() {
+  const [{tasks}, {projects}] = await Promise.all([api('/api/tasks'), api('/api/projects')]);
+  const usable = projects.filter(p => p.folder);
+  const select = $('task-add').elements.project;
+  if (changed('task-projects', usable.map(p => p.id))) select.replaceChildren(...usable.map(p => { const o = el('option', p.name); o.value = p.id; return o }));
+  if (!changed('tasks', tasks)) return;
+  $('task-list').replaceChildren(...(tasks.length ? tasks.map(t => {
+    const c = el('section', '', 'card' + (t.status === 'waiting' && t.waiting !== 'begin' ? ' warn' : ''));
+    const head = el('div', '', 'head'), open = el('button', 'Open');
+    open.onclick = () => showTask(t.id);
+    head.append(el('h2', t.title), el('small', t.project, 'grow'), el('span', stageName(t.stage) + (t.status === 'running' ? ' …' : ''), 'badge'), open);
+    c.append(head);
+    if (t.reason) c.append(el('small', t.reason));
+    return c;
+  }) : [el('p', 'No tasks yet.', 'dim')]));
+}
+function showTask(id) { openTask = id; delete seen.task; $('timeline').replaceChildren(); $('task-title').textContent = ''; show('task'); act(loadTask)() }
+
+function checkDetails(check) {
+  const box = el('div');
+  for (const r of check.rules || []) box.append(el('div', `${r.passed ? '✓' : '✗'} ${r.title}${r.detail && !r.passed ? ' — ' + r.detail.slice(0, 300) : ''}`));
+  const more = (title, text) => { const d = el('details'); d.append(el('summary', title), el('pre', text)); box.append(d) };
+  if (check.files) more(`${check.files.length} changed files`, check.files.join('\n'));
+  more('Evidence from the writer', check.evidence || check.evidence_problem);
+  if (check.tests) more(`Test output (exit ${check.tests.code})`, check.tests.output || '(no output)');
+  if (check.review) more(`Independent verifier (${check.review.agent}): ${check.review.verdict}`, check.review.text);
+  return box;
+}
+function panel(t) {
+  const box = el('div', '', 'card panel' + (t.status === 'waiting' ? ' warn' : ''));
+  if (t.status === 'done') { box.hidden = true; return box }
+  if (t.status === 'running') { box.append(el('div', 'Working… this can take several minutes.')); return box }
+  if (t.reason) box.append(el('div', t.reason));
+  const note = el('textarea'); note.id = 'task-note';
+  const button = (label, action, primary, version) => {
+    const b = el('button', label, primary ? 'primary' : '');
+    b.onclick = act(async () => { b.disabled = true; try { await api(`/api/tasks/${t.id}/${action}`, {note: note.value, version: version || ''}) } finally { b.disabled = false } await loadTask() });
+    return b;
+  };
+  const row = el('div', '', 'row'), w = t.waiting, v = t.check && t.check.version;
+  const field = hint => { note.placeholder = hint; box.append(note) };
+  if (w === 'begin') row.append(button('Begin', 'begin', true));
+  if (w === 'answers') { field('Answer the questions above'); row.append(button('Send answer', 'answer', true)) }
+  if (w === 'start') { field('To change the plan, say what, then “Plan again”'); row.append(button('Approve start', 'start', true, t.plan_version), button('Plan again', 'replan')) }
+  if (w === 'review') { field('Comment, or why you send it back'); row.append(button('Approve', 'approve', true, v), button('Send back', 'rework')) }
+  if (w === 'help') { field('What should change, or why you accept it anyway'); row.append(button('Send back to the writer', 'rework', true), button('Verify again', 'recheck'), button('Accept anyway', 'approve', false, v)) }
+  if (w === 'qa') { field('What you tried, or what is wrong'); row.append(button('It works', 'qa_pass', true), button('Send back', 'rework')) }
+  if (w === 'retry') row.append(button('Retry', 'retry', true));
+  if (t.status === 'waiting') row.append(button('Cancel task', 'cancel'));
+  box.append(row);
+  return box;
+}
+async function loadTask() {
+  const id = openTask, t = await api('/api/tasks/' + id);
+  if (id !== openTask) return;
+  $('task-title').textContent = t.title;
+  $('task-stop').hidden = t.status !== 'running';
+  if (!changed('task', [id, t.version, t.status])) return;
+  const typed = $('task-note') ? $('task-note').value : '';
+  const opened = new Set([...document.querySelectorAll('#timeline details[open] > summary')].map(s => s.dataset.key));
+  const now = STAGES.findIndex(s => s[0] === t.stage);
+  $('timeline').replaceChildren(...STAGES.map(([key, name, who], i) => {
+    const li = el('li', '', i < now || t.stage === 'done' ? 'passed' : i === now ? `current ${t.status}` : 'future');
+    li.append(el('h3', name));
+    const skipped = t.quick && key === 'curating';
+    if (skipped) li.className = 'future';
+    if (who) li.append(el('small', skipped ? 'skipped: small task' : who));
+    if (key === 'backlog') li.append(el('div', t.goal + (t.done ? '\nDone when: ' + t.done : ''), 'dim'));
+    const entries = t.history.filter(h => h.stage === key);
+    entries.forEach((h, n) => {
+      const d = el('details'), sum = el('summary', `${new Date(h.at * 1000).toLocaleTimeString()} · ${h.actor} · ${h.text.split('\n')[0].slice(0, 90)}`);
+      sum.dataset.key = key + n;
+      d.open = opened.has(key + n) || (i === now && n === entries.length - 1 && t.status === 'waiting');
+      d.append(sum, h.check ? checkDetails(h.check) : h.rules ? checkDetails({rules: h.rules, evidence: ''}) : el('pre', h.text));
+      li.append(d);
+    });
+    if (i === now && t.status !== 'done') li.append(panel(t));
+    return li;
+  }));
+  if ($('task-note')) $('task-note').value = typed;
+}
 function pickFolder(folder) {
   if (![...$('folder').options].some(o => o.value === folder)) {        // a project deeper than the top level
     const o = el('option', folder.split('/').pop()); o.value = folder; $('folder').append(o);
@@ -178,6 +379,7 @@ function projectCard(p) {
   pick.value = p.status;
   pick.onchange = act(async () => { await api('/api/projects', {id: p.id, status: pick.value}); await loadProjects() });
   head.append(pick);
+  if (p.folder) { const b = el('button', 'Verify'); b.onclick = () => openCheck(p); head.insertBefore(b, pick) }
   card.append(head);
   if (p.path) card.append(el('small', p.path + (p.folder ? '' : ' (missing or outside the agent folder)')));
   if (p.error) card.append(el('small', 'GitHub: ' + p.error));
@@ -223,6 +425,21 @@ $('add').onsubmit = act(async () => {
   await api('/api/projects', Object.fromEntries(new FormData($('add'))));
   $('add').reset(); $('add').hidden = true; await loadProjects();
 });
+$('nav-tasks').onclick = () => { show('tasks'); delete seen.tasks; act(loadTasks)() };
+$('task-add-open').onclick = () => { $('task-add').hidden = !$('task-add').hidden };
+$('task-add').onsubmit = act(async () => {
+  const data = Object.fromEntries(new FormData($('task-add')));
+  data.quick = !!data.quick;
+  const {id} = await api('/api/tasks', data);
+  $('task-add').reset(); $('task-add').hidden = true; showTask(id);
+});
+$('task-stop').onclick = act(async () => { await api(`/api/tasks/${openTask}/stop`, {}) });
+$('check-run').onclick = act(async () => {
+  $('check-run').disabled = true;
+  try { await api('/api/checks/' + checking.id, {agent: $('reviewer').value, goal: $('goal').value}) }
+  finally { $('check-run').disabled = false }
+  await loadCheck();
+});
 $('start').onclick = act(async () => {
   localStorage.setItem('folder', $('folder').value);
   const s = await api('/api/sessions', {agent: $('agent').value, cwd: $('folder').value, mode: $('mode').value});
@@ -245,10 +462,13 @@ const tick = async () => {
   try {
     await loadState();
     if (view === 'chat') await loadChat();
+    if (view === 'check') await loadCheck();
+    if (view === 'task') await loadTask();
+    if (view === 'tasks') await loadTasks();
     if (view === 'projects' && ticks % 10 === 0) await loadProjects();
-    fail('');
-  } catch (e) { fail(e.message) }
-  ticks++; setTimeout(tick, view === 'chat' ? 1000 : 3000);
+    fail('', true);
+  } catch (e) { fail(e.message, true) }
+  ticks++; setTimeout(tick, view === 'chat' ? 1000 : view === 'task' ? 2000 : 3000);
 };
 tick();
 </script>

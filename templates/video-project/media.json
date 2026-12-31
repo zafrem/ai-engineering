@@ -1,0 +1,7 @@
+{
+ "id": "my-channel",
+ "name": "My Channel",
+ "languages": ["en", "ko"],
+ "ui_language": "en",
+ "characters": {}
+}

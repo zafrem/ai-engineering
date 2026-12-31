@@ -61,3 +61,32 @@ Move the app to `/Applications` and open it: the dashboard opens in your browser
 - Settings are in `~/.ai-tasks/app.json`, logs in `~/.ai-tasks/logs/`. The GitHub token goes in the Keychain and is not passed to agents. The relay token stays in `~/.ai-tasks/relay-token`.
 - Each user needs their own project list, GitHub access, relay, and `claude` or `agy` sign-in.
 - The build is not signed with an Apple Developer ID or notarized. On another Mac, the user has to allow it under System Settings → Privacy & Security. It runs on the same processor type it was built on (Apple silicon here).
+
+## Verification
+
+An agent in **Edit files** mode is told to follow the `work-evidence` skill (`.claude/skills/work-evidence/SKILL.md`): it writes `.evidence/evidence.json` with its claims, how to check them and what it did not check. **Verify** on a project card then:
+
+1. Runs the project's test command itself (`serve.py project <id> --test "…"`; the web page cannot set it). This runs the changed code on your Mac without a sandbox.
+2. Gives a separate verifier your goal, the diff, the changed files, the evidence and the test output. It starts in an empty folder and never sees the writer's conversation. `claude` runs with no memory, project instructions or tools.
+3. Says who acts next: **Passed**, **Redo** (tests failed) or **Needs you** (cannot be checked, or tests and verifier disagree).
+
+The changes are sent to the verifier model's service; secret-like files are left out. Results are kept in `~/.ai-tasks/reviews/`.
+
+## Tasks and coding rules
+
+**Tasks → New task** gives a task its own timeline. The server moves it (`tasks.py`); agents cannot.
+It waits for you to approve the start and to review, when the agent has a question, and when a check cannot decide.
+A failed check goes back to the writer, at most 3 attempts. Review approval is tied to the exact changes.
+One task at a time per folder. A cancelled task leaves its changed files as they are.
+Tasks are saved in `~/.ai-tasks/tasks/`.
+
+Rules start from `rules.default.yaml`. Add or replace them by `id` in `~/.ai-tasks/rules.yaml` or
+`~/.ai-tasks/rules/<project id>.yaml`:
+
+```yaml
+rules:
+  - {id: lint, check: command, run: ruff check ., on_fail: redo}
+  - {id: smoke, check: command, run: ./smoke.sh, stage: qa_verify, on_fail: human}
+  - {id: naming, guide: Use snake_case for functions.}
+  - {id: new-function-needs-test, disabled: true}
+```

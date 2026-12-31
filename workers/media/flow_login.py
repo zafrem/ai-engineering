@@ -6,6 +6,7 @@ Flow 홈이 보이면 자동으로 감지해 창을 닫고 프로필(~/.desk-bud
 """
 import os, sys, time
 from playwright.sync_api import sync_playwright
+from ui import label
 
 PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
 
@@ -21,7 +22,7 @@ with sync_playwright() as p:
     while time.time() < deadline:
         try:
             # 로그아웃 상태의 홈에도 입력창이 있으므로, 계정 버튼("Google 계정: 이름 (이메일)")이 보여야 로그인 완료
-            if page.url.startswith("https://flow.google.com/") and page.get_by_role("button", name="Google 계정:").count() > 0:
+            if page.url.startswith("https://flow.google.com/") and page.get_by_role("button", name=label("google_account")).count() > 0:
                 time.sleep(2); print("로그인 확인됨. 프로필 저장 완료."); break
         except Exception:
             pass

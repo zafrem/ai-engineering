@@ -10,6 +10,8 @@ import time
 
 import agents
 import appcore
+import blog_setup
+import media_setup
 import relay
 import serve
 from devices import Devices
@@ -130,6 +132,18 @@ def menu_bar(quiet=False):
             if services.running("agents"):
                 alert("Saved", "Quit and reopen AI Tasks to use the new folder.")
 
+    def video_folder(_):
+        folder = ask("Video folder", "The folder (your video repository) used for video production. "
+                     "An empty folder is filled from the template.", default=media_setup.current() or "~/")
+        if folder and folder != "~/":
+            alert("Saved", media_setup.setup(folder))
+
+    def blog_folder(_):
+        folder = ask("Blog folder", "The folder (your blog repository) with posts written in Markdown. "
+                     "An empty folder is filled from the template.", default=blog_setup.current() or "~/")
+        if folder and folder != "~/":
+            alert("Saved", blog_setup.setup(folder))
+
     def check_tools(_):
         settings["path"] = appcore.login_path()
         appcore.save_settings(settings)
@@ -167,6 +181,8 @@ def menu_bar(quiet=False):
         {"Settings": [
             item("Set GitHub token…", github_login),
             item("Set agent folder…", agent_folder),
+            item("Set video folder…", video_folder),
+            item("Set blog folder…", blog_folder),
             item("Edit project list file", edit_projects),
             item("Check tools", check_tools)]},
         login, None, rumps.MenuItem("Quit", callback=quit_app),

@@ -59,6 +59,22 @@ class Agents(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.manager.start("claude", cwd, mode)
 
+    def test_only_editing_agents_get_the_evidence_rules(self):
+        for mode, expected in (("edit", True), ("plan", False)):
+            s = self.manager.start("claude", self.work, mode)
+            s.send("do it")
+            self.wait(s)
+            self.assertEqual("evidence.json" in s.messages[-1]["text"], expected, mode)
+            self.assertEqual(s.messages[0]["text"], "do it")
+            s.stop()
+
+    def test_verifier_is_isolated_and_cannot_be_started_from_the_page(self):
+        cmd = agents.command("claude", "verify")
+        for flag in ("--safe-mode", "--no-session-persistence", "--tools"):
+            self.assertIn(flag, cmd)
+        with self.assertRaises(ValueError):
+            self.manager.start("claude", self.work, "verify")
+
     def test_no_command_skips_permissions(self):
         for name in agents.AGENTS:
             for mode in agents.MODES:
@@ -122,3 +138,14 @@ class Dashboard(unittest.TestCase):
             finally:
                 server.shutdown()
                 server.server_close()
+
+
+class Page(unittest.TestCase):
+    def test_every_button_has_an_action(self):
+        import re
+        with open(os.path.join(agents.HERE, "agents.html"), encoding="utf-8") as f:
+            page = f.read()
+        ids = re.findall(r'<button[^>]*\bid="([^"]+)"', page)
+        self.assertIn("check-run", ids)
+        missing = [i for i in ids if f"$('{i}').onclick" not in page]
+        self.assertEqual(missing, [])

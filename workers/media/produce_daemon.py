@@ -18,7 +18,7 @@
             start | approve                    (본인 확인된 기기만, target=작업 version 일치 필요)
   GET  /                               휴대폰 브라우저용 웹 화면
 
-작업(task) = 에피소드(M02-1 등), 프로젝트 = 에피소드가 들어 있는 폴더 묶음(~/.desk-buddy/projects.json, 없으면 KnoFlow Shorts 하나). 목록: 진행 중(작업 실행/대기) · 승인 대기(프레임 완료, 클립 미완 = 크레딧 사용 승인 필요) · 할 일(그 외 미완료).
+작업(task) = 에피소드(M02-1 등), 프로젝트 = 에피소드가 들어 있는 폴더 묶음(~/.desk-buddy/projects.json, 없으면 영상 폴더 하나, 이름은 media.json). 목록: 진행 중(작업 실행/대기) · 승인 대기(프레임 완료, 클립 미완 = 크레딧 사용 승인 필요) · 할 일(그 외 미완료).
 증거: ~/.desk-buddy/evidence.jsonl (추가 전용, 이전 레코드 해시 연결). 모든 명령에 owner ID와 device ID 기록.
 """
 import os, re, sys, json, time, glob, hashlib, secrets, signal, threading, subprocess, argparse
@@ -28,7 +28,7 @@ import paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VIDEOS = paths.videos_dir()
-SCENARIOS = os.path.join(os.path.dirname(VIDEOS), "scenario")
+SCENARIOS = paths.scenario_dir(VIDEOS)
 HOME = os.environ.get("PRODUCE_HOME", os.path.expanduser("~/.desk-buddy"))
 PRODUCE_CMD = os.environ.get("PRODUCE_CMD")          # 시험용: 이 명령으로 produce.py 대신 실행
 FILES = {k: os.path.join(HOME, v) for k, v in {
@@ -36,7 +36,7 @@ FILES = {k: os.path.join(HOME, v) for k, v in {
     "commands": "commands.json", "evidence": "evidence.jsonl", "jobs": "produce-jobs.json", "projects": "projects.json"}.items()}
 LOG_DIR = os.path.join(HOME, "jobs")
 OWNER_ID = os.environ.get("PRODUCE_OWNER_ID", "local-owner")   # SRS: 나중에 GitHub 사용자 ID로 교체
-EP_RE = re.compile(r"^M\d{2}-\d{1,2}$")
+EP_RE = re.compile(r"^[A-Z]\d{2}-\d{1,2}$")
 CREDITS_PER_CLIP = 12
 CMD_TTL_MAX = 600
 LOCK = threading.RLock()
@@ -141,7 +141,8 @@ def projects():
     c = jload("projects", None)
     if c:
         return c
-    return [{"id": "flow-science", "name": "KnoFlow Shorts", "status": "active", "priority": 0, "dir": VIDEOS}]
+    s = paths.settings()
+    return [{"id": s["id"], "name": s["name"], "status": "active", "priority": 0, "dir": VIDEOS}]
 
 
 def project_of(ep):
@@ -160,7 +161,7 @@ def episodes(pid=None):
     for p in projects():
         if pid and p["id"] != pid:
             continue
-        for x in glob.glob(p["dir"].rstrip("/") + "/M??-*"):
+        for x in glob.glob(p["dir"].rstrip("/") + "/[A-Z]??-*"):
             if EP_RE.match(os.path.basename(x)) and (os.path.exists(x + "/keyframes.md") or os.path.exists(x + "/episode.json")):
                 out.append(os.path.basename(x))
     return sorted(out)
@@ -174,7 +175,7 @@ def n_cuts(ep):
 
 
 def title_of(ep):
-    for p in glob.glob(f"{os.path.join(os.path.dirname(project_of(ep)['dir'].rstrip('/')), 'scenario')}/{ep}-*.md"):
+    for p in glob.glob(f"{paths.scenario_dir(project_of(ep)['dir'])}/{ep}-*.md"):
         try:
             return open(p, encoding="utf-8").readline().lstrip("# ").strip()[:60]
         except Exception:
@@ -186,7 +187,12 @@ def scan(ep):
     d, n = ddir(ep), n_cuts(ep)
     fr = [i for i in range(1, n + 1) if os.path.exists(f"{d}/frames/cut{i:02d}.png")]
     cl = [i for i in range(1, n + 1) if os.path.exists(f"{d}/clips/cut{i:02d}.mp4")]
-    outs = [f"{d}/{ep}-ko.mp4", f"{d}/{ep}-en.mp4"]
+    try:
+        with open(f"{d}/episode.json", encoding="utf-8") as fh:
+            langs = list(json.load(fh)["languages"])
+    except (OSError, ValueError, KeyError, TypeError):
+        langs = paths.settings()["languages"]
+    outs = [f"{d}/{ep}-{lang}.mp4" for lang in langs]
     rendered = all(os.path.exists(o) for o in outs) and bool(cl) and min(os.path.getmtime(o) for o in outs) >= max(
         os.path.getmtime(f"{d}/clips/cut{i:02d}.mp4") for i in cl)
     return n, fr, cl, rendered
@@ -439,7 +445,7 @@ class H(BaseHTTPRequestHandler):
                 {k: i[k] for k in ("id", "short", "title", "list", "next", "priority", "progress", "updated_at")} for i in its]})
         if u.path == "/v1/approvals":
             return self.send(200, {"approvals": approvals(dev)})
-        m = re.match(r"^/v1/tasks/(M\d{2}-\d{1,2})$", u.path)
+        m = re.match(r"^/v1/tasks/([A-Z]\d{2}-\d{1,2})$", u.path)
         if m and m.group(1) in episodes():
             it = item(m.group(1)); it["allowed_commands"] = allowed(it, dev)
             return self.send(200, it)
@@ -456,7 +462,7 @@ class H(BaseHTTPRequestHandler):
         did, dev = auth(self)
         if not dev:
             return self.send(401, {"error": "unauthorized"})
-        m = re.match(r"^/v1/tasks/(M\d{2}-\d{1,2})/command$", u.path)
+        m = re.match(r"^/v1/tasks/([A-Z]\d{2}-\d{1,2})/command$", u.path)
         if not m:
             return self.send(404, {"error": "not_found"})
         code, obj = command(m.group(1), b, did, dev)
@@ -465,7 +471,7 @@ class H(BaseHTTPRequestHandler):
 
 def cmd_serve(a):
     if not VIDEOS and not jload("projects", None):
-        sys.exit("PRODUCE_FLOW_ROOT is not set (see workers/media/README.md)")
+        sys.exit("no video folder: run server/media_setup.py use <folder> (see workers/media/README.md)")
     os.makedirs(HOME, exist_ok=True)
     threading.Thread(target=worker, daemon=True).start()
     print(f"작업 서버 시작: http://{a.host}:{a.port}   (기기 등록: python3 produce_daemon.py pair --name <이름> --kind android|esp32 [--verified])", flush=True)

@@ -18,7 +18,10 @@ from urllib.parse import urlparse
 
 import github
 import projects
+import qa
+import rules
 import status
+import tasks
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGENTS = ("claude", "agy")
@@ -28,6 +31,13 @@ MAX_MESSAGES = 500
 
 
 def command(agent, mode):
+    if mode == "verify":                        # no memory, project instructions, tools or saved session
+        if agent == "claude":
+            return ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence"]
+        return ["agy", "--input-format", "stream-json", "--output-format", "stream-json", "--mode", "plan",
+                "--new-project", "--no-server", "--sandbox", "--disable-slash-commands",
+                "--print-timeout", "0", "--print", ""]
     if agent == "claude":
         return ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                 "--permission-mode", "plan" if mode == "plan" else "acceptEdits"]
@@ -38,6 +48,16 @@ def command(agent, mode):
 def user_line(agent, text):
     key = "type" if agent == "claude" else "event"
     return json.dumps({key: "user", "message": {"role": "user", "content": text}}) + "\n"
+
+
+def evidence_rules():
+    """The work-evidence skill, without its header. Given to every agent that may edit files."""
+    for path in (os.path.join(HERE, "..", ".claude", "skills", "work-evidence", "SKILL.md"),
+                 os.path.join(HERE, "skills", "SKILL.md")):               # inside the built app
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as f:
+                return f.read().split("---", 2)[-1].strip()
+    raise FileNotFoundError("the work-evidence skill is missing")
 
 
 def child_env(env=None):
@@ -164,6 +184,8 @@ class Session:
             self._add("you", text)
             self.state = "working"
             try:
+                if self.mode == "edit" and self.turn == 1:        # the owner sees only their own words
+                    text = f"{text}\n\n---\nAlways follow this while working:\n\n{evidence_rules()}"
                 self.proc.stdin.write(user_line(self.agent, text))
                 self.proc.stdin.flush()
             except (OSError, ValueError):
@@ -230,7 +252,7 @@ class Manager:
             s.stop()
 
 
-def make_handler(manager, token, board=None, projects_file=None):
+def make_handler(manager, token, board=None, projects_file=None, checks=None, work=None):
     class Handler(BaseHTTPRequestHandler):
         timeout = 30
 
@@ -257,6 +279,24 @@ def make_handler(manager, token, board=None, projects_file=None):
             return secrets.compare_digest(self.headers.get("Authorization", "").encode(),
                                           f"Bearer {token}".encode())
 
+        def project(self, pid):
+            p = next((p for p in board.load_projects() if p["id"] == pid), None)
+            if not p:
+                raise ValueError("no such project")
+            folder = manager.folder_of(p["path"])
+            if not folder:
+                raise ValueError("set the project's folder (inside the agent folder) first")
+            return p, folder
+
+        def check_of(self, pid):
+            result = checks.latest(pid)
+            if result and result["state"] == "done":
+                try:                                     # a result only counts for the code it looked at
+                    result = {**result, "outdated": qa.changes(self.project(pid)[1])["version"] != result["version"]}
+                except (ValueError, OSError, subprocess.TimeoutExpired):
+                    result = {**result, "outdated": True}
+            return result
+
         def do_GET(self):
             if not self.allowed():
                 return self.send(401, {"error": "unauthorized"})
@@ -274,6 +314,13 @@ def make_handler(manager, token, board=None, projects_file=None):
                     return self.send(500, {"error": str(ex)[:200]})
                 shown = [{**p, "folder": manager.folder_of(p["path"])} for p in snap]
                 return self.send(200, {"projects": shown, "warnings": status.summary(snap)["warnings"]})
+            if parts == ["api", "tasks"] and work:
+                return self.send(200, {"tasks": work.list()})
+            if len(parts) == 3 and parts[:2] == ["api", "tasks"] and work and parts[2] in work.items:
+                t = work.view(parts[2])
+                return self.send(200, {**t, "plan_version": work.plan_version(t)})
+            if len(parts) == 3 and parts[:2] == ["api", "checks"] and checks:
+                return self.send(200, {"check": self.check_of(parts[2])})
             if len(parts) == 3 and parts[:2] == ["api", "sessions"] and parts[2] in manager.sessions:
                 s = manager.sessions[parts[2]]
                 with s.lock:
@@ -294,10 +341,33 @@ def make_handler(manager, token, board=None, projects_file=None):
                 return self.send(400, {"error": "invalid_request"})
             parts = urlparse(self.path).path.strip("/").split("/")
             if parts == ["api", "projects"] and projects_file:
-                fields = {k: body[k] for k in projects.FIELDS if body.get(k) not in (None, "")}
+                fields = {k: body[k] for k in projects.FIELDS if k != "test" and body.get(k) not in (None, "")}
                 try:
                     return self.send(200, {"result": projects.upsert(projects_file, fields)})
                 except (ValueError, OSError) as ex:
+                    return self.send(400, {"error": str(ex)})
+            if parts == ["api", "tasks"] and work:
+                try:
+                    fields = {k: body[k] for k in ("project", "title", "goal", "done", "agent", "verifier", "quick")
+                              if k in body}
+                    return self.send(201, {"id": work.create(**fields)})
+                except (ValueError, TypeError, OSError) as ex:
+                    return self.send(400, {"error": str(ex)})
+            if len(parts) == 4 and parts[:2] == ["api", "tasks"] and work and parts[2] in work.items:
+                try:
+                    work.act(parts[2], parts[3], body.get("note", ""), body.get("version", ""))
+                    return self.send(202, {"ok": True})
+                except (ValueError, OSError, subprocess.TimeoutExpired) as ex:
+                    return self.send(409, {"error": str(ex)})
+            if len(parts) == 3 and parts[:2] == ["api", "checks"] and checks:
+                agent = body.get("agent")
+                if agent not in AGENTS:
+                    return self.send(400, {"error": "unknown agent"})
+                try:
+                    p, folder = self.project(parts[2])
+                    return self.send(202, {"check": checks.start(p["id"], folder, agent, p["test"],
+                                                                str(body.get("goal") or p["next"]))})
+                except (ValueError, OSError, subprocess.TimeoutExpired) as ex:
                     return self.send(400, {"error": str(ex)})
             if parts == ["api", "sessions"]:
                 try:
@@ -338,7 +408,23 @@ def main(argv=None):
     manager = Manager(os.path.expanduser(a.root))
     given = os.environ.pop("AGENTS_TOKEN", None)     # popped so agents never inherit it
     token = given or secrets.token_urlsafe(24)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(manager, token, board, a.projects))
+    reviewers = []
+
+    def reviewer(agent, cwd, mode):
+        reviewers.append(Session(agent, cwd, mode))
+        return reviewers[-1]
+
+    home = os.environ.get("TASKS_HOME", os.path.expanduser("~/.ai-tasks"))
+    checks = qa.Checks(home, reviewer, child_env(), rules=lambda pid: rules.load(home, pid))
+
+    def project_of(pid):
+        p = next((p for p in projects.load(a.projects) if p["id"] == pid), None)
+        if not p or not manager.folder_of(p["path"]):
+            raise ValueError("the project needs a folder inside the agent folder")
+        return p, manager.folder_of(p["path"])
+
+    work = tasks.Tasks(home, Session, project_of, child_env())
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(manager, token, board, a.projects, checks, work))
     signal.signal(signal.SIGTERM, lambda *x: (_ for _ in ()).throw(KeyboardInterrupt()))
     link = "" if given else f"/#{token}"
     print(f"Open (keep this link private): http://127.0.0.1:{a.port}{link}", flush=True)
@@ -350,6 +436,9 @@ def main(argv=None):
         pass
     finally:
         manager.stop_all()
+        work.stop_all()
+        for s in reviewers:
+            s.stop()
 
 
 if __name__ == "__main__":

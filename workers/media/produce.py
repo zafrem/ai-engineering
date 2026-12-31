@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KnoFlow 숏 제작 파이프라인: 키프레임 문서 -> Gemini 프레임 -> Flow 클립 -> TTS/자막/효과음/병합.
+"""숏 영상 제작 파이프라인: 키프레임 문서 -> Gemini 프레임 -> Flow 클립 -> TTS/자막/효과음/병합.
 
   python3 produce.py M02-1                  # 프레임까지 만들고 멈춤 (프레임 검수 후 이어서)
   python3 produce.py M02-1 --from flow      # 클립 생성부터 (Flow 크레딧 사용)
@@ -206,6 +206,14 @@ def stage_flow(ep_dir, cuts, new_project):
 
 
 # ---------------- 단계 3: 렌더 (TTS, 자막, 효과음, 병합) ----------------
+def languages(ep_dir):
+    try:
+        with open(os.path.join(ep_dir, "episode.json"), encoding="utf-8") as f:
+            return list(json.load(f)["languages"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return paths.settings()["languages"]
+
+
 def stage_render(ep_dir):
     def once():
         narrate = os.path.join(ep_dir, "narrate.py")          # 화면은 두고 음성/효과음만 입히는 편 (M01-1)
@@ -219,7 +227,7 @@ def stage_render(ep_dir):
         r = subprocess.run(["python3", "-X", "utf8", FLOW_ROOT + "scripts/build_short.py", ep_dir, "--lang", "all", "--force-overlays"],
                            capture_output=True, text=True)
         ep = os.path.basename(ep_dir)
-        outs = [os.path.join(ep_dir, f"{ep}-{l}.mp4") for l in ("ko", "en")]
+        outs = [os.path.join(ep_dir, f"{ep}-{l}.mp4") for l in languages(ep_dir)]
         bad = [o for o in outs if not os.path.exists(o) or os.path.getmtime(o) < time.time() - 3600]
         if r.returncode != 0 or bad:
             raise RuntimeError(f"렌더 실패 (종료코드 {r.returncode}): {(r.stdout + r.stderr).strip()[-250:]}")
@@ -237,7 +245,7 @@ def main():
     ap.add_argument("--yes-flow", action="store_true", help="프레임 단계 후 멈추지 않고 Flow(크레딧 사용)로 계속")
     ap.add_argument("--new-project", action="store_true", help="Flow 새 프로젝트에서 생성")
     a = ap.parse_args()
-    ep_dir = os.path.join(paths.videos_dir() or FLOW_ROOT + "videos", a.episode)
+    ep_dir = os.path.join(paths.videos_dir() or FLOW_ROOT + "videos/shorts", a.episode)
     if not os.path.isdir(ep_dir):
         sys.exit(f"에피소드 폴더가 없습니다: {ep_dir}")
     ej = os.path.join(ep_dir, "episode.json")

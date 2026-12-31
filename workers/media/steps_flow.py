@@ -10,6 +10,7 @@
 """
 import json, os, re, time
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
+from ui import label
 
 PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
 HOME = "https://flow.google.com/"
@@ -56,7 +57,7 @@ def launch(p, headless=False):
 def ensure_login(pg):
     pg.goto(HOME); pg.wait_for_load_state("domcontentloaded")
     try:
-        pg.get_by_role("button", name=re.compile("Google 계정:")).wait_for(timeout=15000)
+        pg.get_by_role("button", name=re.compile(re.escape(label("google_account")))).wait_for(timeout=15000)
     except PWTimeout:
         raise FlowError("Flow에 로그인되어 있지 않습니다. `python flow_login.py`로 로그인하세요.")
 
@@ -68,7 +69,7 @@ def ensure_project(pg, state_path, title):
         pg.goto(st["project_url"]); pg.wait_for_load_state("domcontentloaded")
         return st["project_url"]
     pg.goto(HOME); pg.get_by_role("tab").nth(1).click()
-    pg.get_by_role("button", name="새 프로젝트").click()
+    pg.get_by_role("button", name=label("new_project")).click()
     pg.wait_for_url(re.compile(r"/project/[0-9a-f-]+$"), timeout=30000)
     st["project_url"] = pg.url
     json.dump(st, open(state_path, "w"))
@@ -81,7 +82,7 @@ def shot(pg, shots, name):
         pg.screenshot(path=os.path.join(shots, name + ".png"))
 
 
-TILE = "사용자 이미지를 표시하는 타일"   # 라이브러리 이미지 타일의 alt (파일명은 DOM에 없음). 최신 업로드가 맨 앞.
+TILE = label("image_tile")   # 라이브러리 이미지 타일의 alt (파일명은 DOM에 없음). 최신 업로드가 맨 앞.
 
 
 def _open_image(pg, project_url, frame_path, upload=True):
@@ -93,9 +94,9 @@ def _open_image(pg, project_url, frame_path, upload=True):
     before = tiles.count()
     n_videos = pg.get_by_role("img", name=VIDEO_TILE).count()
     if upload:
-        pg.get_by_role("button", name="미디어 메뉴 추가").click()
+        pg.get_by_role("button", name=label("add_media")).click()
         with pg.expect_file_chooser() as fc:
-            pg.get_by_role("menuitem", name="업로드").click()
+            pg.get_by_role("menuitem", name=label("upload")).click()
         fc.value.set_files(frame_path)
         for _ in range(60):
             if tiles.count() > before:
@@ -106,7 +107,7 @@ def _open_image(pg, project_url, frame_path, upload=True):
     elif before == 0:
         raise FlowError("라이브러리에 이미지가 없습니다 (upload=True 필요)")
     tiles.first.click()
-    pg.get_by_role("button", name="애니메이션").first.wait_for(timeout=20000)
+    pg.get_by_role("button", name=label("animate")).first.wait_for(timeout=20000)
     return n_videos
 
 
@@ -115,7 +116,8 @@ def _set_duration(pg, seconds):
     sl = pg.get_by_role("slider").first
     sl.focus()
     for _ in range(40):
-        cur = int(re.search(r"(\d+)\s*초", pg.locator("body").inner_text()[pg.locator("body").inner_text().index("길이"):][:20]).group(1))
+        text = pg.locator("body").inner_text()
+        cur = int(re.search(label("seconds_re"), text[text.index(label("duration")):][:20]).group(1))
         if cur == seconds:
             return
         pg.keyboard.press("ArrowLeft" if cur > seconds else "ArrowRight"); time.sleep(0.2)
@@ -130,31 +132,31 @@ def generate_cut(pg, project_url, frame_path, prompt, out_path, shots=None, dry_
         return _wait_done(pg, project_url, shots, timeout, None, prompt, None)
     n_videos = _open_image(pg, project_url, frame_path, upload)
     _credit_check(pg)                  # 크레딧이 없으면 시작하지 않고 바로 종료
-    pg.get_by_role("button", name="애니메이션").first.click()
-    box = pg.get_by_role("textbox", name="이 이미지를 어떻게 움직일까요?")
+    pg.get_by_role("button", name=label("animate")).first.click()
+    box = pg.get_by_role("textbox", name=label("motion_box"))
     try:
         box.wait_for(timeout=15000)
     except Exception:                  # 업로드 직후 전환이 늦으면 한 번 더 누르고 오래 기다린다
         time.sleep(3)
-        pg.get_by_role("button", name="애니메이션").first.click()
+        pg.get_by_role("button", name=label("animate")).first.click()
         box.wait_for(timeout=40000)
     box.click(); box.fill(prompt)
     # 설정: 9:16 / 해상도 / 길이
-    pg.get_by_role("button", name="설정 트리거").click(); time.sleep(1)
+    pg.get_by_role("button", name=label("settings")).click(); time.sleep(1)
     pg.get_by_role("radio", name=re.compile("9:16")).click()
     pg.get_by_role("radio", name=re.compile(res)).click()
     _set_duration(pg, seconds)
     body = pg.locator("body").inner_text()
-    m = re.search(r"(\d+)\s*크레딧", body)
+    m = re.search(label("credits_re"), body)
     credits = int(m.group(1)) if m else None
     shot(pg, shots, "1-settings")
     if credits is None or credits > max_credits:
         raise FlowError(f"크레딧 확인 불가/초과: {credits} (상한 {max_credits})")
-    pg.get_by_role("button", name="설정 트리거").click(); time.sleep(0.8)   # 팝오버 닫기
+    pg.get_by_role("button", name=label("settings")).click(); time.sleep(0.8)   # 팝오버 닫기
     shot(pg, shots, "2-ready")
     if dry_run:
         return {"credits": credits, "dry_run": True}
-    go = pg.get_by_role("button", name="생성 시작")
+    go = pg.get_by_role("button", name=label("start"))
     if go.is_disabled():
         raise FlowError("생성 시작 버튼이 비활성화되어 있습니다")
     pre = pg.url
@@ -191,7 +193,7 @@ def generate_cut(pg, project_url, frame_path, prompt, out_path, shots=None, dry_
     return _wait_done(pg, project_url, shots, timeout, credits, prompt, n_videos)
 
 
-VIDEO_TILE = "생성된 동영상 썸네일"
+VIDEO_TILE = label("video_tile")
 
 
 def _norm(t):
@@ -206,6 +208,20 @@ def _dlog(msg):
             fh.write(time.strftime("%H:%M:%S ") + msg + "\n")
 
 
+def _all_tiles(pg, n):
+    """영상 타일이 n개 모두 잡히는 화면을 돌려준다. 썸네일 하나가 목록에서 빠진 채 열리면 순번이 밀려 그 영상을
+    영영 확인하지 않으므로, 마우스를 치우고 새로 연다."""
+    tiles = pg.get_by_role("img", name=VIDEO_TILE)
+    for _ in range(4):
+        pg.mouse.move(0, 0)
+        for _ in range(4):
+            if tiles.count() >= n:
+                return tiles
+            time.sleep(1)
+        pg.reload(); pg.wait_for_load_state("domcontentloaded"); time.sleep(3)
+    return tiles
+
+
 def _find_ready(pg, project_url, shots, prompt, seconds=4):
     """라이브러리를 한 번 훑어, 이 컷의 프롬프트와 일치하고 재생 가능한 영상이 있으면 그 페이지를 열어 둔 채 URL을 반환."""
     key = _norm(prompt)[56:116]          # 모든 프롬프트가 같은 문구로 시작하므로 컷마다 다른 중간 부분을 쓴다
@@ -218,20 +234,24 @@ def _find_ready(pg, project_url, shots, prompt, seconds=4):
         pg.goto(project_url) if i else None
         if i:
             pg.wait_for_load_state("domcontentloaded"); time.sleep(3)
-        tiles = pg.get_by_role("img", name=VIDEO_TILE)
+        tiles = _all_tiles(pg, n)
         if i >= tiles.count():
             break
         tiles.nth(i).click(); time.sleep(3)
-        play = pg.get_by_role("button", name="재생", exact=True)
-        body = _norm(pg.locator("body").inner_text())
-        _dlog(f"  tile {i}: key일치={key in body} 길이4초={f'전체 시간: 00:{seconds:02d}:00' in body} 재생버튼={play.count()}")
-        if (key in body and f"전체 시간: 00:{seconds:02d}:00" in body and play.count() > 0 and play.first.is_enabled(timeout=1000)
-                and pg.get_by_role("button", name="프레임 저장").count() > 0):
+        for _ in range(12):          # 프롬프트 기록은 늦게 뜬다. 뜨기 전에 읽으면 내 영상을 못 알아보고 계속 다시 훑는다
+            body = _norm(pg.locator("body").inner_text())
+            if key in body or re.search(r"Cut \d+\. ", body):
+                break
+            time.sleep(1)
+        play = pg.get_by_role("button", name=label("play"), exact=True)
+        _dlog(f"  tile {i}: key일치={key in body} 길이4초={label('total_time').format(seconds) in body} 재생버튼={play.count()}")
+        if (key in body and label("total_time").format(seconds) in body and play.count() > 0 and play.first.is_enabled(timeout=1000)
+                and pg.get_by_role("button", name=label("save_frame")).count() > 0):
             shot(pg, shots, "4-done")
             return pg.url
-    if n == 0 and re.search(r"생성하지 못|실패|오류|할당량|한도|사용량 제한", txt):
+    if n == 0 and re.search(label("generation_error_re"), txt, re.I):
         shot(pg, shots, "err")
-        raise FlowError("생성 중 오류/한도 문구 감지: " + next(l for l in txt.splitlines() if re.search(r"생성하지 못|실패|오류|할당량|한도|사용량 제한", l)))
+        raise FlowError("생성 중 오류/한도 문구 감지: " + next(l for l in txt.splitlines() if re.search(label("generation_error_re"), l, re.I)))
     return None
 
 
@@ -250,11 +270,11 @@ def download_clip(pg, scene_url, out_path, timeout=120):
     """생성된 장면 페이지에서 720p 원본 크기로 다운로드해 out_path에 저장한다 (추가 크레딧 없음)."""
     if pg.url != scene_url:
         pg.goto(scene_url); pg.wait_for_load_state("domcontentloaded")
-    pg.get_by_role("button", name="재생", exact=True).wait_for(timeout=30000)
-    pg.get_by_role("button", name="미디어 다운로드").click()
+    pg.get_by_role("button", name=label("play"), exact=True).wait_for(timeout=30000)
+    pg.get_by_role("button", name=label("download_media")).click()
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with pg.expect_download(timeout=timeout * 1000) as dl:
-        pg.get_by_text("원본 크기", exact=True).click()
+        pg.get_by_text(label("original_size"), exact=True).click()
     dl.value.save_as(out_path)
     return out_path
 
