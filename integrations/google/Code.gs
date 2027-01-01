@@ -1,7 +1,33 @@
-// Sends your calendar and to-do titles to your own relay. Runs in your Google account (Apps Script).
+// Sends your calendar, to-do and unread mail titles to your own relay. What is past is not sent. Runs in your Google account (Apps Script).
 // Script properties: RELAY_URL (https://<your address>) and FEED_TOKEN.
 const DAYS = 7;          // today and the next days
 const MAX = 30;
+const MAX_MAIL = 15;     // unread mail received today
+const SECRET = /인증|verification|verify|one.?time|\bOTP\b|\bcode\b|password|비밀번호/i;
+
+const seconds = (date) => Math.floor(date.getTime() / 1000);
+const dayAfter = (date) => seconds(new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1));
+
+// Sender, subject and time only: the gmail.metadata permission cannot read a message body.
+// Codes and passwords often sit in the subject, so such subjects are hidden.
+function mail_(today) {
+  if (typeof Gmail === 'undefined') return [];               // Gmail is not enabled in appsscript.json
+  const out = [];
+  const ids = Gmail.Users.Messages.list('me', { labelIds: ['INBOX', 'UNREAD'], maxResults: MAX_MAIL }).messages || [];
+  for (const { id } of ids) {
+    const m = Gmail.Users.Messages.get('me', id, { format: 'metadata', metadataHeaders: ['From', 'Subject'] });
+    const at = Number(m.internalDate);
+    if (at < today.getTime()) continue;
+    const header = (name) => (m.payload.headers.find((h) => h.name.toLowerCase() === name) || {}).value || '';
+    const subject = header('subject') || '(no subject)';
+    out.push({
+      from: header('from').replace(/\s*<.*>$/, '').replace(/^"|"$/g, ''),
+      title: SECRET.test(subject) ? '(hidden: looks like a code or password mail)' : subject,
+      at: Math.floor(at / 1000), until: dayAfter(today),
+    });
+  }
+  return out;
+}
 
 // The trailing underscore keeps this out of the editor's Run list: it only reads, it sends nothing.
 function collect_() {
@@ -22,11 +48,14 @@ function collect_() {
   const todos = [];
   for (const list of Tasks.Tasklists.list({ maxResults: 20 }).items || []) {
     for (const t of Tasks.Tasks.list(list.id, { showCompleted: false, maxResults: 100 }).items || []) {
-      if (t.title) todos.push({ title: t.title, due: t.due ? t.due.slice(0, 10) : '' });
+      const due = t.due ? t.due.slice(0, 10) : '';
+      const [y, m, d] = due.split('-').map(Number);
+      const until = due ? dayAfter(new Date(y, m - 1, d)) : 0;
+      if (t.title && (!due || until > seconds(now))) todos.push({ title: t.title, due, until });   // not overdue
     }
   }
   todos.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));       // dated ones first
-  return { updated_at: Math.floor(now.getTime() / 1000), events, todos: todos.slice(0, MAX) };
+  return { updated_at: Math.floor(now.getTime() / 1000), events, todos: todos.slice(0, MAX), mail: mail_(from) };
 }
 
 // Says what is wrong with the two settings without writing a value into the log.
@@ -52,7 +81,7 @@ function send() {
   });
   const code = response.getResponseCode();
   if (code !== 200) throw new Error('The relay answered ' + code);
-  console.log(`Sent ${feed.events.length} events and ${feed.todos.length} to-dos to ${url}`);
+  console.log(`Sent ${feed.events.length} events and ${feed.todos.length} to-dos and ${feed.mail.length} mails to ${url}`);
 }
 
 // Run once: sends now and then every 10 minutes. Running it again does not add a second timer.

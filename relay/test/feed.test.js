@@ -62,8 +62,21 @@ test('ended events are deleted from the relay', async (t) => {
   assert.deepEqual(await titles(), ['later']);
 });
 
+test('overdue to-dos and mail from before today are deleted', async () => {
+  const { relay, device, status } = await setup();
+  await relay.devices(req('PATCH', MAC, { feed: true, mail: true }, `/api/devices?id=${device.device_id}`));
+  const now = Math.floor(Date.now() / 1000);
+  await relay.putFeed(req('PUT', FEED, {
+    todos: [{ title: 'overdue', due: '2000-01-01' }, { title: 'today', due: '2099-01-01', until: now + 3600 }, { title: 'no date', due: '' }],
+    mail: [{ title: 'yesterday', at: now - 86400, until: now - 1 }, { title: 'today', at: now, until: now + 3600 }],
+  }));
+  const { feed } = await status();
+  assert.deepEqual(feed.todos.map((t) => t.title), ['today', 'no date']);
+  assert.deepEqual(feed.mail.map((m) => m.title), ['today']);
+});
+
 test('the Google script sends what the relay expects', async () => {
-  const { relay, status, allow } = await setup();
+  const { relay, device, status, allow } = await setup();
   await allow(true);
   let sent;
   const context = {
@@ -72,9 +85,19 @@ test('the Google script sends what the relay expects', async () => {
       { summary: 'Standup', start: { dateTime: '2099-01-04T10:00:00+09:00' }, end: { dateTime: '2099-01-04T10:15:00+09:00' } },
       { summary: 'Doctor', visibility: 'private', start: { date: '2099-01-05' }, end: { date: '2099-01-06' } },
     ] }) } },
+    Gmail: { Users: { Messages: {
+      list: () => ({ messages: [{ id: 'new' }, { id: 'code' }, { id: 'old' }] }),
+      get: (me, id) => ({
+        internalDate: String(id === 'old' ? Date.now() - 48 * 3600_000 : Date.now()),
+        payload: { headers: [
+          { name: 'From', value: '"Kim" <kim@example.com>' },
+          { name: 'Subject', value: id === 'code' ? 'Your verification code is 123456' : 'Lunch?' },
+        ] },
+      }),
+    } } },
     Tasks: {
       Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
-      Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2099-01-10T00:00:00.000Z' }] }) },
+      Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2099-01-10T00:00:00.000Z' }, { title: 'Overdue', due: '2000-01-01T00:00:00.000Z' }] }) },
     },
     PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED }) }) },
     UrlFetchApp: { fetch: (url, options) => { sent = { url, options }; return { getResponseCode: () => 200 }; } },
@@ -88,7 +111,13 @@ test('the Google script sends what the relay expects', async () => {
   assert.equal(put.status, 200);
   const { feed } = await status();
   assert.deepEqual(feed.events.map((e) => [e.title, e.all_day]), [['Standup', false], ['Busy', true]]);
-  assert.deepEqual(feed.todos, [{ title: 'Pay tax', due: '2099-01-10' }, { title: 'Someday', due: '' }]);
+  assert.deepEqual(feed.todos.map((t) => [t.title, t.due]), [['Pay tax', '2099-01-10'], ['Someday', '']]);
+  assert.equal('mail' in feed, false);                          // calendar was allowed, mail was not
+  await relay.devices(req('PATCH', MAC, { mail: true }, `/api/devices?id=${device.device_id}`));
+  const { mail } = (await status()).feed;
+  assert.deepEqual(mail.map((m) => [m.from, m.title]), [['Kim', 'Lunch?'], ['Kim', '(hidden: looks like a code or password mail)']]);
+  assert.equal(sent.options.payload.includes('123456'), false);
+  assert.equal(sent.options.payload.includes('kim@example.com'), false);
 });
 
 test('the Google script says which setting is wrong without showing a value', () => {

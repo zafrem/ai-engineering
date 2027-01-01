@@ -1,9 +1,17 @@
-# Calendar and to-do on your devices
+# Calendar, to-do and mail on your devices
 
-A small Google Apps Script in **your own account** sends event and task titles to your relay every 10 minutes.
-Devices never sign in to Google. No Mac needs to be on. Mail is not included.
+A small Google Apps Script in **your own account** sends event, task and unread mail titles to your relay every 10 minutes.
+Devices never sign in to Google. No Mac needs to be on.
 
-**What is stored on the relay:** event titles and times (today and the next 7 days) and open task titles and due dates, at most 30 of each, for up to 24 hours. The relay deletes an event once it has ended. No descriptions, guests or places. Events marked private show as "Busy". A work account may not allow sending data outside; use a personal one.
+**What is stored on the relay**, for up to 24 hours:
+
+| Item | Sent | Deleted when |
+|---|---|---|
+| Events (today and the next 7 days, at most 30) | title, start, end | it has ended |
+| Open tasks (at most 30) | title, due date | its due date is before today. Tasks without a date stay |
+| Unread inbox mail received today (at most 15) | sender's name, subject, time | the day is over |
+
+No mail bodies or addresses, no event descriptions, guests or places. Events marked private show as "Busy". A subject that looks like a code or password mail is hidden, but this check is not complete: **subjects can hold private information**. Google's permission used for mail (`gmail.metadata`) cannot read message bodies. To leave mail out, remove the `Gmail` service and the `gmail.metadata` scope from `appsscript.json`. A work account may not allow sending data outside; use a personal one.
 
 ## Set up
 
@@ -18,8 +26,8 @@ Devices never sign in to Google. No Mac needs to be on. Mail is not included.
      |---|---|
      | `RELAY_URL` | `https://<your address>` |
      | `FEED_TOKEN` | the key from step 1 (43 characters) |
-4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar and tasks, and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
-5. In the dashboard, open **Devices** and tick **Calendar & to-do** for each device that may see them (off by default). Or: `relay.py feed <device_id> on`.
+4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar, tasks and mail headers, and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos and K mails to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
+5. In the dashboard, open **Devices** and tick **Calendar & to-do** and **Mail** for each device that may see them (both off by default). Or: `relay.py feed <device_id> on`, `relay.py mail <device_id> on`.
 
 ## If it does not work
 
@@ -29,7 +37,7 @@ Devices never sign in to Google. No Mac needs to be on. Mail is not included.
 | `The relay answered 401` | `FEED_TOKEN` differs from `RELAY_FEED_TOKEN` in Vercel, or you did not redeploy |
 | `The relay answered 404` | `RELAY_URL` is not your relay |
 | "Google account access is required" | Run again and allow every permission |
-| The script succeeds, the device shows nothing | Tick **Calendar & to-do** for that device, then reload the page |
+| The script succeeds, the device shows nothing | Tick **Calendar & to-do** or **Mail** for that device, then reload the page |
 
 The `%` that a terminal shows after the key is not part of it; `pbcopy` leaves it out.
 
@@ -39,4 +47,4 @@ Delete the trigger (**Triggers** in the script editor) or the whole script. The 
 
 ## Change how much is sent
 
-`DAYS` and `MAX` at the top of `Code.gs`.
+`DAYS`, `MAX` and `MAX_MAIL` at the top of `Code.gs`.

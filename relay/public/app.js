@@ -29,7 +29,7 @@ function render(snapshot) {
   $('app').replaceChildren(...nodes);
 }
 
-// Calendar and to-do, present only when the Mac switched them on for this device.
+// Calendar, to-do and mail, each present only when the Mac switched it on for this device.
 function renderFeed(feed) {
   const nodes = [];
   if (feed) {
@@ -45,8 +45,12 @@ function renderFeed(feed) {
         nodes.push(card);
       }
     };
-    section('Calendar', feed.events.map((e) => [e.title, when(e)]));
-    section('To-do', feed.todos.map((t) => [t.title, t.due ? `due ${t.due}` : 'no date']));
+    if (feed.events) section('Calendar', feed.events.map((e) => [e.title, when(e)]));
+    if (feed.todos) section('To-do', feed.todos.map((t) => [t.title, t.due ? `due ${t.due}` : 'no date']));
+    if (feed.mail) {
+      section('Unread mail today', feed.mail.map((m) => [m.title,
+        `${m.from} · ${new Date(m.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`]));
+    }
     nodes.push(el('small', `Google data from ${new Date(feed.updated_at * 1000).toLocaleString()}`));
   }
   $('feed').replaceChildren(...nodes);

@@ -17,6 +17,8 @@ const REQUESTS_TOTAL = 30;          // per 10 minutes, all addresses together
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FEED_TTL = 24 * 3600;           // personal data is not kept longer than this
 const MAX_FEED = 30;
+const MAX_MAIL = 15;
+const FEED_LISTS = ['events', 'todos', 'mail'];
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -43,7 +45,7 @@ export function sanitize(s) {
   };
 }
 
-// Calendar and to-do summary: titles and times only. Anything else in the request is dropped.
+// Calendar, to-do and mail summary: titles, senders and times only. Anything else in the request is dropped.
 export function sanitizeFeed(f) {
   return {
     updated_at: Number.isInteger(f?.updated_at) ? f.updated_at : 0,
@@ -51,16 +53,29 @@ export function sanitizeFeed(f) {
       title: text(e?.title, 80), start: text(e?.start, 30), end: text(e?.end, 30), all_day: e?.all_day === true,
       until: Number.isInteger(e?.until) ? e.until : 0,      // when it ends, seconds
     })),
-    todos: list(f?.todos, MAX_FEED).map((t) => ({ title: text(t?.title, 80), due: text(t?.due, 10) })),
+    todos: list(f?.todos, MAX_FEED).map((t) => ({
+      title: text(t?.title, 80), due: text(t?.due, 10), until: Number.isInteger(t?.until) ? t.until : 0,
+    })),
+    mail: list(f?.mail, MAX_MAIL).map((m) => ({
+      from: text(m?.from, 40), title: text(m?.title, 80),
+      at: Number.isInteger(m?.at) ? m.at : 0, until: Number.isInteger(m?.until) ? m.until : 0,
+    })),
   };
 }
 
-// An all-day date has no time zone. Without `until`, wait until it has ended everywhere (UTC-12).
-function ended(event, now) {
-  const until = event.until || Date.parse(event.end) / 1000 + (event.all_day ? 12 * 3600 : 0);
-  return until <= now;                                   // an unreadable end keeps the event
-}
-const dropEnded = (feed, now = Date.now() / 1000) => ({ ...feed, events: feed.events.filter((e) => !ended(e, now)) });
+// What is past is deleted: ended events, to-dos due before today and mail from before today.
+// `until` is when an item is past, in seconds. A date alone has no time zone, so without `until`
+// wait until the day has ended everywhere (UTC-12). An unreadable date keeps the item.
+const ANYWHERE = 36 * 3600;
+const past = {
+  events: (e, now) => (e.until || Date.parse(e.end) / 1000 + (e.all_day ? 12 * 3600 : 0)) <= now,
+  todos: (t, now) => (t.until || Date.parse(t.due) / 1000 + ANYWHERE) <= now,
+  mail: (m, now) => (m.until || m.at + ANYWHERE) <= now,
+};
+const dropPast = (feed, now = Date.now() / 1000) => ({
+  ...feed, ...Object.fromEntries(FEED_LISTS.map((k) => [k, (feed[k] || []).filter((item) => !past[k](item, now))])),
+});
+const size = (feed) => FEED_LISTS.reduce((n, k) => n + (feed[k]?.length || 0), 0);
 
 async function readJson(request) {
   const raw = await request.text();
@@ -119,11 +134,17 @@ export function makeRelay(store, env = process.env) {
       if (!device) return reply(401, { error: 'unauthorized' });
       const raw = await store('GET', 'status');
       const body = { snapshot: raw ? JSON.parse(raw) : null, server_time: Math.floor(Date.now() / 1000) };
-      if (JSON.parse(device).feed === true) {                   // only devices the owner switched on
-        const raw = await store('GET', 'feed');
-        body.feed = raw ? dropEnded(JSON.parse(raw)) : null;
-        if (raw && body.feed.events.length < JSON.parse(raw).events.length) {      // delete them here too
-          await store('SET', 'feed', JSON.stringify(body.feed), 'KEEPTTL');
+      const allowed = JSON.parse(device);                       // only what the owner switched on
+      if (allowed.feed === true || allowed.mail === true) {
+        const stored = await store('GET', 'feed');
+        body.feed = null;
+        if (stored) {
+          const before = JSON.parse(stored);
+          const feed = dropPast(before);
+          if (size(feed) < size(before)) await store('SET', 'feed', JSON.stringify(feed), 'KEEPTTL');   // delete them here too
+          body.feed = { updated_at: feed.updated_at };
+          if (allowed.feed === true) Object.assign(body.feed, { events: feed.events, todos: feed.todos });
+          if (allowed.mail === true) body.feed.mail = feed.mail;
         }
       }
       return reply(200, body);
@@ -133,7 +154,7 @@ export function makeRelay(store, env = process.env) {
       if (!isFeed(request)) return reply(401, { error: 'unauthorized' });
       const body = await readJson(request);
       if (!body) return reply(400, { error: 'invalid_request' });
-      await store('SET', 'feed', JSON.stringify(dropEnded(sanitizeFeed(body))), 'EX', FEED_TTL);
+      await store('SET', 'feed', JSON.stringify(dropPast(sanitizeFeed(body))), 'EX', FEED_TTL);
       return reply(200, { ok: true });
     },
 
@@ -247,14 +268,17 @@ export function makeRelay(store, env = process.env) {
       const flat = await store('HGETALL', 'devices');
       const all = [];
       for (let i = 0; i < flat.length; i += 2) all.push({ hash: flat[i], ...JSON.parse(flat[i + 1]) });
-      if (request.method === 'PATCH') {                         // calendar and to-do on or off for one device
+      if (request.method === 'PATCH') {                         // what one device may see
         const id = new URL(request.url).searchParams.get('id');
         const found = all.find((d) => d.id === id);
         if (!found) return reply(404, { error: 'no_such_device' });
-        const feed = (await readJson(request))?.feed === true;
+        const body = await readJson(request);
         const { hash, ...device } = found;
-        await store('HSET', 'devices', hash, JSON.stringify({ ...device, feed }));
-        return reply(200, { id, feed });
+        for (const key of ['feed', 'mail']) {                   // only what is named changes
+          if (typeof body?.[key] === 'boolean') device[key] = body[key];
+        }
+        await store('HSET', 'devices', hash, JSON.stringify(device));
+        return reply(200, { id, feed: device.feed === true, mail: device.mail === true });
       }
       if (request.method === 'DELETE') {
         const id = new URL(request.url).searchParams.get('id');
@@ -270,7 +294,7 @@ export function makeRelay(store, env = process.env) {
       const seen = await store('HGETALL', 'seen');
       const at = {};
       for (let i = 0; i < seen.length; i += 2) at[seen[i]] = Number(seen[i + 1]);
-      return reply(200, { devices: all.map(({ id, name, hash, feed }) => ({ id, name, feed: feed === true, last_seen: at[hash] || 0 })) });
+      return reply(200, { devices: all.map(({ id, name, hash, feed, mail }) => ({ id, name, feed: feed === true, mail: mail === true, last_seen: at[hash] || 0 })) });
     },
   };
 }

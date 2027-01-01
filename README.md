@@ -62,11 +62,11 @@ port is opened.
 | --- | --- |
 | See projects and the stage of each task | Start, approve or cancel a task |
 | Leave an order, which is filed in the Backlog | Run anything on the Mac |
-| See your calendar and to-do titles, if you switch it on for that device | Read mail |
+| See your calendar, to-do and unread mail titles, if you switch them on for that device | Read mail bodies, or send anything |
 
 - Pair a phone with a one-time code, or a device without a keyboard by approving the code it shows.
-- Calendar and to-do come from a small script in your own Google account ([`integrations/google/README.md`](integrations/google/README.md)).
-- Titles of tasks, private-repository issues and events are stored on the relay. Pair only devices you trust, and remove the ones you no longer use.
+- Calendar, to-do and mail titles come from a small script in your own Google account ([`integrations/google/README.md`](integrations/google/README.md)).
+- Titles of tasks, private-repository issues, events and mail are stored on the relay. Pair only devices you trust, and remove the ones you no longer use.
 
 ## Layout
 
@@ -77,7 +77,7 @@ port is opened.
 | `workers/blog/`, `templates/blog-project/` | Blog posts: format, checks, WordPress draft upload |
 | `templates/video-project/` | Folder layout and file formats for a video project |
 | `relay/` | Optional Vercel relay: status, orders and calendar on your devices |
-| `integrations/google/` | Optional script: calendar and to-do titles on your devices |
+| `integrations/google/` | Optional script: calendar, to-do and mail titles on your devices |
 | `.claude/skills/work-evidence/` | The evidence rules agents follow before saying work is done |
 | `docs/SRS.md` | Requirements, including what is not built yet |
 
