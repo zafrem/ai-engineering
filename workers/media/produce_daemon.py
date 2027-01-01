@@ -3,7 +3,7 @@
 
   python3 produce_daemon.py serve [--host 127.0.0.1] [--port 8765]
   python3 produce_daemon.py pair --name my-phone --kind android --verified   # 일회용 등록 코드 발급(10분)
-  python3 produce_daemon.py pair --name desk-buddy --kind esp32              # 본인 확인 없는 기기
+  python3 produce_daemon.py pair --name desk-device --kind esp32              # 본인 확인 없는 기기
   python3 produce_daemon.py devices | revoke <device_id>
 
 기기 API v1 (모든 응답에 updated_at, 인증은 Authorization: Bearer <기기 토큰>)
@@ -18,8 +18,8 @@
             start | approve                    (본인 확인된 기기만, target=작업 version 일치 필요)
   GET  /                               휴대폰 브라우저용 웹 화면
 
-작업(task) = 에피소드(M02-1 등), 프로젝트 = 에피소드가 들어 있는 폴더 묶음(~/.desk-buddy/projects.json, 없으면 영상 폴더 하나, 이름은 media.json). 목록: 진행 중(작업 실행/대기) · 승인 대기(프레임 완료, 클립 미완 = 크레딧 사용 승인 필요) · 할 일(그 외 미완료).
-증거: ~/.desk-buddy/evidence.jsonl (추가 전용, 이전 레코드 해시 연결). 모든 명령에 owner ID와 device ID 기록.
+작업(task) = 에피소드(M02-1 등), 프로젝트 = 에피소드가 들어 있는 폴더 묶음(~/.media-worker/projects.json, 없으면 영상 폴더 하나, 이름은 media.json). 목록: 진행 중(작업 실행/대기) · 승인 대기(프레임 완료, 클립 미완 = 크레딧 사용 승인 필요) · 할 일(그 외 미완료).
+증거: ~/.media-worker/evidence.jsonl (추가 전용, 이전 레코드 해시 연결). 모든 명령에 owner ID와 device ID 기록.
 """
 import os, re, sys, json, time, glob, hashlib, secrets, signal, threading, subprocess, argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,7 +29,7 @@ import paths
 HERE = os.path.dirname(os.path.abspath(__file__))
 VIDEOS = paths.videos_dir()
 SCENARIOS = paths.scenario_dir(VIDEOS)
-HOME = os.environ.get("PRODUCE_HOME", os.path.expanduser("~/.desk-buddy"))
+HOME = os.environ.get("PRODUCE_HOME", os.path.expanduser("~/.media-worker"))
 PRODUCE_CMD = os.environ.get("PRODUCE_CMD")          # 시험용: 이 명령으로 produce.py 대신 실행
 FILES = {k: os.path.join(HOME, v) for k, v in {
     "devices": "devices.json", "codes": "pairing-codes.json", "items": "items-state.json",
@@ -137,7 +137,7 @@ def auth(handler):
 
 # ---------------- 항목(에피소드) 상태 ----------------
 def projects():
-    """프로젝트 목록. ~/.desk-buddy/projects.json 이 있으면 그것, 없으면 기본 프로젝트 하나 (SRS: projects.yaml 의 간이판)."""
+    """프로젝트 목록. ~/.media-worker/projects.json 이 있으면 그것, 없으면 기본 프로젝트 하나 (SRS: projects.yaml 의 간이판)."""
     c = jload("projects", None)
     if c:
         return c

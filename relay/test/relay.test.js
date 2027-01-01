@@ -20,7 +20,7 @@ async function paired(relay, code = 'ABCD2345') {
 test('only allowed fields are stored', () => {
   const s = sanitize({ updated_at: 5, secret: 1, projects: [{ id: 'a', name: 'A', path: '/Users/x',
     tasks: [{ id: 't', list: 'todo', url: 'https://x', short: 'y' }] }] });
-  assert.deepEqual(Object.keys(s.projects[0]), ['id', 'name', 'tasks']);
+  assert.deepEqual(Object.keys(s.projects[0]), ['id', 'name', 'local', 'tasks']);
   assert.deepEqual(Object.keys(s.projects[0].tasks[0]), ['id', 'stage', 'list', 'progress', 'short']);
   assert.equal(s.secret, undefined);
 });
@@ -52,4 +52,35 @@ test('code guessing is limited', async () => {
   const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
   for (let i = 0; i < 5; i++) await relay.register(req('POST', null, { code: 'WRONG' }));
   assert.equal((await relay.register(req('POST', null, { code: 'WRONG' }))).status, 429);
+});
+
+test('a paired device leaves an order and the Mac takes it', async () => {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const { token } = await paired(relay);
+  const order = { project: 'app', text: 'Fix login\nmore' };
+  assert.equal((await relay.orders(req('POST', null, order))).status, 401);
+  assert.equal((await relay.orders(req('POST', MAC, order))).status, 401);
+  assert.equal((await relay.orders(req('POST', token, { project: 'app', text: ' ' }))).status, 400);
+  assert.equal((await relay.orders(req('POST', token, { project: 'app', text: 'x'.repeat(2001) }))).status, 400);
+  const { id } = await (await relay.orders(req('POST', token, order))).json();
+  const { orders } = await (await relay.orders(req('GET', MAC))).json();
+  assert.equal(orders.length, 1);
+  assert.equal(orders[0].text, order.text);
+  assert.equal(orders[0].device, 'phone');
+  assert.equal((await relay.orders(req('DELETE', MAC, undefined, `/api/orders?id=${id}`))).status, 200);
+  assert.equal((await (await relay.orders(req('GET', token))).json()).orders.length, 0);
+});
+
+test('orders are limited, expire, and leave with their device', async (t) => {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const { token, device_id } = await paired(relay);
+  const add = () => relay.orders(req('POST', token, { project: 'app', text: 'x' }));
+  const count = async () => (await (await relay.orders(req('GET', MAC))).json()).orders.length;
+  for (let i = 0; i < 50; i++) await add();
+  assert.equal((await add()).status, 429);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 24 * 3600 * 1000 });
+  assert.equal(await count(), 0);
+  await add();
+  await relay.devices(req('DELETE', MAC, undefined, `/api/devices?id=${device_id}`));
+  assert.equal(await count(), 0);
 });

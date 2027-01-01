@@ -283,6 +283,7 @@ Because the Clips stage spends credits, the frame-review approval is also the cr
 | --- | --- | --- |
 | FR-77 | The blog folder is chosen by the user; an empty folder is filled from a template with a default post format and writing rules | 1 |
 | FR-78 | Posts are checked against the folder's rules and uploaded to WordPress only as drafts. Published posts are not changed. The password comes from an environment variable | 1 |
+| FR-82 | A paired device may leave an order (project and text) on the relay. The dashboard files it as a task in the Backlog and deletes it from the relay. An order starts nothing, so it needs no signature (compare FR-52); it expires after 7 days | 1 |
 
 **Trust model for media workers.** A media worker is fixed code kept in the server's repository. It is not an agent, makes no decisions with a language model, and is not driven by instructions found on the web pages it operates. It cannot run in the sandbox of NFR-03, because it needs the owner's logged-in browser session. In place of NFR-01 and NFR-03:
 
@@ -404,6 +405,6 @@ Stage 0 can start once item 1 is decided, and item 2 only needs to be decided be
 | 6 | What is the deployment target? | An environment deployable with GitHub Actions |
 | 7 | How long is evidence retained? | Undecided. Nothing is deleted until it is decided |
 | 8 | What is the credit limit per episode, and who may raise it? | Undecided. The prototype only shows an estimate (12 credits per 4-second clip) and stops when the service reports no credits |
-| 9 | Where do the media workers live? | Decided: in this repository under `workers/media/`. The desk-buddy repository keeps only the device code (ESP32 firmware and the Android app) |
+| 9 | Where do the media workers live? | Decided: in this repository under `workers/media/`. A separate device repository keeps only the device code (ESP32 firmware and the Android app) |
 | 10 | Which store and limits does the relay use on Vercel, and what are the current plan limits for function time and storage? | Undecided. Check the current Vercel plan terms and limits before deployment. The relay needs only a small key-value store |
 | 11 | How does the Mac verify WebAuthn signatures? | Undecided. Use an existing, maintained WebAuthn verification library rather than writing the verification in-house |

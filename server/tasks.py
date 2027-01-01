@@ -95,7 +95,8 @@ class Tasks:
         with self.lock:
             return json.loads(json.dumps(self.items[tid]))
 
-    def create(self, project, title, goal, done="", agent="claude", verifier="claude", quick=False):
+    def create(self, project, title, goal, done="", agent="claude", verifier="claude", quick=False,
+               order="", source=""):
         self.project_of(project)                         # fails if the project has no usable folder
         title, goal = str(title).strip(), str(goal).strip()
         if not title or not goal or agent not in ("claude", "agy") or verifier not in ("claude", "agy"):
@@ -103,10 +104,10 @@ class Tasks:
         t = {"id": secrets.token_hex(4), "project": project, "title": title[:120], "goal": goal[:4000],
              "done": str(done).strip()[:2000], "agent": agent, "verifier": verifier, "quick": bool(quick),
              "stage": "backlog", "status": "waiting", "waiting": "begin", "reason": "", "plan": "", "answers": [],
-             "tries": 0, "approved": "", "check": None, "history": [], "version": 0, "created": int(time.time())}
+             "tries": 0, "approved": "", "check": None, "history": [], "version": 0, "created": int(time.time()), "order": order}
         with self.lock:
             self.items[t["id"]] = t
-        self._log(t, "owner", "created")
+        self._log(t, "owner", source or "created")
         return t["id"]
 
     # ---------------- what the owner can do ----------------

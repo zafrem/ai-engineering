@@ -9,7 +9,7 @@ import os, re, json, time, hashlib, subprocess
 import paths
 from ui import label
 
-PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
+PROFILE = os.path.expanduser("~/.media-worker/flow-profile")
 # 키프레임 문서에서 이 토큰이 쓰이면 해당 캐릭터 시트를 레퍼런스로 올린다
 ERROR_PATTERNS = ("encountering an error", "encountered an error", "hard time fulfilling", "can't generate that image", "image generation isn't available", "help you with something else", "wasn't able to generate", "unable to generate the image", "tool call limit", "오류가 발생했", "문제가 발생했")
 

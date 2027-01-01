@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Mac side of the relay: outbound only (SRS FR-49).
 
+`push` sends status. The dashboard (agents.py) calls `take_orders` to file orders from a phone in the Backlog.
+
   relay.py init --url https://<project>.vercel.app
   relay.py push [--once] [--interval 30]
   relay.py pair --name phone | devices | revoke <device_id>
@@ -42,7 +44,7 @@ def snapshot_of(board_snapshot, now=None):
     ages = [p["fetched_at"] or 0 for p in active if p["repo"]]
     return {
         "updated_at": min(ages) if ages else int(now or time.time()),
-        "projects": [{"id": p["id"], "name": p["name"], "tasks": [
+        "projects": [{"id": p["id"], "name": p["name"], "local": bool(p.get("path")), "tasks": [
             {"id": t["id"], "stage": stage_of(t), "list": t["list"], "progress": "", "short": t["short"]}
             for t in p["tasks"]]} for p in active],
         "approvals": [{"task": a["task"], "summary": status.short(" ".join(a["summary"].split()), 80)}
@@ -94,6 +96,33 @@ def settings():
             return check_url(url), f.read().strip()
     except FileNotFoundError:
         raise SystemExit("run 'relay.py init --url ...' first")
+
+
+def take_orders(work, url, token):
+    """Files each waiting order as a task in the Backlog. Nothing is started: the owner presses Begin."""
+    for order in call(url, token, "GET", "/api/orders")["orders"]:
+        try:
+            if not any(t.get("order") == order["id"] for t in work.items.values()):    # filed, but not removed
+                lines = order["text"].strip().splitlines()
+                work.create(order["project"], lines[0][:80], order["text"],
+                            order=order["id"], source=f"added from {order['device']} through the relay")
+        except (ValueError, KeyError, IndexError) as ex:      # stays on the relay, where the phone shows it
+            print(f"order {order.get('id')} not filed: {ex}", flush=True)
+            continue
+        call(url, token, "DELETE", f"/api/orders?id={quote(order['id'])}")
+
+
+def watch_orders(work, interval=30):
+    """Runs for as long as the dashboard does. Does nothing until a relay address is set."""
+    while True:
+        try:
+            url, token = settings()
+            take_orders(work, url, token)
+        except SystemExit:
+            pass                                             # no relay set up
+        except Exception as ex:                              # offline: try again later
+            print(f"orders not read: {ex}", flush=True)
+        time.sleep(interval)
 
 
 def pair(name):

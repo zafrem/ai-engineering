@@ -29,6 +29,51 @@ function render(snapshot) {
   $('app').replaceChildren(...nodes);
 }
 
+// The order form is not rebuilt on refresh, so what you are typing stays.
+const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
+
+function renderProjects(projects) {
+  const local = projects.filter((p) => p.local);
+  const select = $('project');
+  const chosen = select.value;
+  select.replaceChildren(...local.map((p) => {
+    const option = el('option', p.name);
+    option.value = p.id;
+    return option;
+  }));
+  if (local.some((p) => p.id === chosen)) select.value = chosen;
+  $('order').hidden = !local.length;
+}
+
+async function loadOrders() {
+  const r = await fetch('/api/orders', { headers: auth() });
+  if (!r.ok) return;
+  const { orders } = await r.json();
+  $('orders').replaceChildren(...orders.map((o) => {
+    const card = el('div', '', 'card');
+    const remove = el('button', 'Remove');
+    remove.type = 'button';
+    remove.onclick = async () => {
+      await fetch(`/api/orders?id=${encodeURIComponent(o.id)}`, { method: 'DELETE', headers: auth() });
+      loadOrders();
+    };
+    card.append(el('span', o.text.split('\n')[0]), el('br'), el('small', `${o.project} · waiting for your Mac `), remove);
+    return card;
+  }));
+}
+
+$('order').onsubmit = async (event) => {
+  event.preventDefault();
+  const r = await fetch('/api/orders', {
+    method: 'POST', headers: auth(), body: JSON.stringify({ project: $('project').value, text: $('text').value }),
+  }).catch(() => null);
+  if (r?.status === 201) {
+    $('text').value = '';
+    $('order-note').textContent = 'Sent. It stays here until your Mac takes it into the Backlog.';
+    loadOrders();
+  } else $('order-note').textContent = 'Not sent. Try again.';
+};
+
 async function load() {
   const token = localStorage.getItem('token');
   $('reg').hidden = !!token;
@@ -38,6 +83,7 @@ async function load() {
     if (r.status === 401) {
       localStorage.removeItem('token');
       $('app').replaceChildren();
+      $('order').hidden = true;
       $('reg').hidden = false;
       $('note').textContent = 'Not paired';
       return;
@@ -46,6 +92,8 @@ async function load() {
     const { snapshot, server_time: now } = await r.json();
     if (!snapshot) { $('note').textContent = 'No status received from the Mac yet.'; return; }
     render(snapshot);
+    renderProjects(snapshot.projects);
+    await loadOrders();
     last = snapshot.updated_at;
     const old = now - last > STALE_SECONDS;
     $('note').textContent = last

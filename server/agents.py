@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 import github
 import projects
 import qa
+import relay
 import rules
 import status
 import tasks
@@ -424,6 +425,7 @@ def main(argv=None):
         return p, manager.folder_of(p["path"])
 
     work = tasks.Tasks(home, Session, project_of, child_env())
+    threading.Thread(target=relay.watch_orders, args=(work,), daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(manager, token, board, a.projects, checks, work))
     signal.signal(signal.SIGTERM, lambda *x: (_ for _ in ()).throw(KeyboardInterrupt()))
     link = "" if given else f"/#{token}"

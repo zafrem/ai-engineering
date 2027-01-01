@@ -34,7 +34,7 @@ Only active projects count toward the totals. At most 50 issues and 50 PRs per r
 
 ## Not done yet
 
-- This server is local only (`127.0.0.1`, plain HTTP). For access from outside, `relay.py` pushes status to the relay in `../relay`.
+- This server is local only (`127.0.0.1`, plain HTTP). For access from outside, `relay.py` pushes status to the relay in `../relay`, and the dashboard files orders left there into the Backlog.
 - Commands and approvals (stage 1).
 - Media episodes: they are still served by `workers/media/produce_daemon.py`.
 - Pairing codes are issued on the command line, not from a web screen (FR-34).
@@ -48,7 +48,7 @@ Only active projects count toward the totals. At most 50 issues and 50 PRs per r
 - **Projects:** add projects, change their status and see the three lists.
 - **Agents:** start `agy` or `claude` in a folder inside `~/github` (change with `--root`) and chat. Sessions running in your terminals are listed, view only. Only pick folders you trust.
 - **Plan** asks the agent not to change your project. **Edit files** lets it change files. Permission requests cannot be approved here; rules you already allowed in each CLI still apply.
-- Listens on `127.0.0.1` only and needs a secret link, new at each start. Not connected to the relay. Chat history is kept in memory only.
+- Listens on `127.0.0.1` only and needs a secret link, new at each start. Reads orders from the relay when one is set up; agent sessions are not reachable from it. Chat history is kept in memory only.
 
 ## Menu bar app
 

@@ -2,13 +2,13 @@
 """Flow 자동화용 Chrome 프로필에 Google 로그인을 한 번 해 두는 도우미.
 
 창이 열리면 직접 로그인하세요(비밀번호는 이 스크립트가 다루지 않습니다).
-Flow 홈이 보이면 자동으로 감지해 창을 닫고 프로필(~/.desk-buddy/flow-profile)에 세션이 저장됩니다.
+Flow 홈이 보이면 자동으로 감지해 창을 닫고 프로필(~/.media-worker/flow-profile)에 세션이 저장됩니다.
 """
 import os, sys, time
 from playwright.sync_api import sync_playwright
 from ui import label
 
-PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
+PROFILE = os.path.expanduser("~/.media-worker/flow-profile")
 
 with sync_playwright() as p:
     ctx = p.chromium.launch_persistent_context(

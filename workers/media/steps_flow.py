@@ -5,14 +5,14 @@
   veo-prompts.md        '### Cut NN | Start Frame: cutNN.png | Output: cutNN.mp4' 뒤에 프롬프트 한 단락
   clips/                결과 영상 저장 위치 (download 단계)
 
-로그인: 한 번 `python flow_login.py`로 프로필(~/.desk-buddy/flow-profile)에 로그인해 둔다.
+로그인: 한 번 `python flow_login.py`로 프로필(~/.media-worker/flow-profile)에 로그인해 둔다.
 주의: Escape 키는 장면 편집기를 닫으므로 쓰지 않는다.
 """
 import json, os, re, time
 from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
 from ui import label
 
-PROFILE = os.path.expanduser("~/.desk-buddy/flow-profile")
+PROFILE = os.path.expanduser("~/.media-worker/flow-profile")
 HOME = "https://flow.google.com/"
 
 
@@ -282,7 +282,7 @@ def download_clip(pg, scene_url, out_path, timeout=120):
 LIMIT_TEXT = re.compile(r"한도|할당량|사용량|용량|quota|limit|capacity", re.I)
 
 
-def run_flow(work, cuts, project_title="desk-buddy", dry_run=False, max_credits=30, shots=None, limit_exc=None, log=print, parallel=1):
+def run_flow(work, cuts, project_title="media-worker", dry_run=False, max_credits=30, shots=None, limit_exc=None, log=print, parallel=1):
     """work/frames/cutNN.png + work/veo-prompts.md -> work/clips/cutNN.mp4 (이미 있으면 건너뜀).
     parallel>1이면 최대 parallel개 컷의 생성을 먼저 시작해 두고, 완료되는 순서(시작 순서)대로 받는다.
     리밋/용량 문구가 감지되면 limit_exc(reset_in)을 발생시켜 오케스트레이터가 대기하게 한다."""

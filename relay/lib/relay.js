@@ -1,11 +1,15 @@
 // The relay is a mailbox (SRS "Remote Access"). It stores a status snapshot and device token hashes.
-// It runs no task and accepts no commands.
+// It runs no task. Devices may leave orders, which the
+// Mac only files in its Backlog: nothing is started from here.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const MAX_BODY = 200_000;
 const SNAPSHOT_TTL = 7 * 24 * 3600;
 const CODE_TTL = 600;
 const MAX_FAILS = 5;
+const ORDER_TTL = 7 * 24 * 3600;
+const MAX_ORDERS = 50;
+const MAX_ORDER_TEXT = 2000;
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -22,6 +26,7 @@ export function sanitize(s) {
     projects: list(s?.projects, 100).map((p) => ({
       id: text(p?.id, 40),
       name: text(p?.name, 60),
+      local: p?.local === true,       // has a folder on the Mac, so it can take orders
       tasks: list(p?.tasks, 200).filter((t) => LISTS.includes(t?.list)).map((t) => ({
         id: text(t.id, 80), stage: text(t.stage, 20), list: t.list,
         progress: text(t.progress, 40), short: text(t.short, 40),
@@ -51,6 +56,18 @@ export function makeRelay(store, env = process.env) {
   const deviceOf = async (request) => {
     const t = bearer(request);
     return t ? store('HGET', 'devices', sha(t)) : null;
+  };
+  // Pending orders, oldest first. Old ones are removed here: hash fields cannot expire by themselves.
+  const pending = async () => {
+    const flat = await store('HGETALL', 'orders');
+    const limit = Math.floor(Date.now() / 1000) - ORDER_TTL;
+    const orders = [];
+    for (let i = 0; i < flat.length; i += 2) {
+      const order = JSON.parse(flat[i + 1]);
+      if (order.created < limit) await store('HDEL', 'orders', order.id);
+      else orders.push(order);
+    }
+    return orders.sort((a, b) => a.created - b.created);
   };
 
   return {
@@ -94,6 +111,33 @@ export function makeRelay(store, env = process.env) {
       return reply(201, { device_id: id, token });
     },
 
+    async orders(request) {
+      const device = await deviceOf(request);
+      if (!device && !isMac(request)) return reply(401, { error: 'unauthorized' });
+
+      if (request.method === 'GET') return reply(200, { orders: await pending() });
+
+      if (request.method === 'DELETE') {
+        const id = new URL(request.url).searchParams.get('id') || '';
+        if (!(await store('HDEL', 'orders', id))) return reply(404, { error: 'no_such_order' });
+        return reply(200, { removed: id });
+      }
+
+      if (!device) return reply(401, { error: 'unauthorized' });    // only a paired device adds orders
+      const body = await readJson(request);
+      const project = typeof body?.project === 'string' ? body.project.trim() : '';
+      const note = typeof body?.text === 'string' ? body.text.trim() : '';
+      if (!project || project.length > 40 || !note || note.length > MAX_ORDER_TEXT) {
+        return reply(400, { error: 'invalid_request' });
+      }
+      if ((await pending()).length >= MAX_ORDERS) return reply(429, { error: 'too_many_orders' });
+      const { id: deviceId, name } = JSON.parse(device);
+      const id = `ord-${randomBytes(6).toString('hex')}`;
+      const created = Math.floor(Date.now() / 1000);
+      await store('HSET', 'orders', id, JSON.stringify({ id, project, text: note, device: name, device_id: deviceId, created }));
+      return reply(201, { id });
+    },
+
     async devices(request) {
       if (!isMac(request)) return reply(401, { error: 'unauthorized' });
       const flat = await store('HGETALL', 'devices');
@@ -104,6 +148,9 @@ export function makeRelay(store, env = process.env) {
         const found = all.find((d) => d.id === id);
         if (!found) return reply(404, { error: 'no_such_device' });
         await store('HDEL', 'devices', found.hash);
+        for (const order of await pending()) {                    // a removed device's orders go too
+          if (order.device_id === id) await store('HDEL', 'orders', order.id);
+        }
         return reply(200, { revoked: id });
       }
       return reply(200, { devices: all.map(({ id, name }) => ({ id, name })) });

@@ -52,4 +52,4 @@ See the header of `produce_daemon.py` for the `/v1` endpoints. Start and approve
 - The video folder is saved in `~/.ai-tasks/media.json` (also set from the menu bar: **Settings → Set video folder…**).
 - `id`, `name`, `languages` and `characters` come from `<video folder>/media.json`; `~/.ai-tasks/media.json` may override them.
 - `PRODUCE_FLOW_ROOT` and `PRODUCE_VIDEOS_DIR` override the folders (see `paths.py`).
-- Login session, device list, and evidence log are kept in `~/.desk-buddy/` (the name is kept so an existing login stays valid).
+- Login session, device list, and evidence log are kept in `~/.media-worker/`.
