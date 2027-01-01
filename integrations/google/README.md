@@ -3,7 +3,7 @@
 A small Google Apps Script in **your own account** sends event and task titles to your relay every 10 minutes.
 Devices never sign in to Google. No Mac needs to be on. Mail is not included.
 
-**What is stored on the relay:** event titles and times (today and the next 7 days) and open task titles and due dates, at most 30 of each, for up to 24 hours. No descriptions, guests or places. Events marked private show as "Busy". A work account may not allow sending data outside; use a personal one.
+**What is stored on the relay:** event titles and times (today and the next 7 days) and open task titles and due dates, at most 30 of each, for up to 24 hours. The relay deletes an event once it has ended. No descriptions, guests or places. Events marked private show as "Busy". A work account may not allow sending data outside; use a personal one.
 
 ## Set up
 

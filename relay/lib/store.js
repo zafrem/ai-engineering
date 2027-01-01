@@ -30,7 +30,11 @@ export function memoryStore(now = () => Date.now()) {
     switch (op) {
       case 'GET': return get(key)?.value ?? null;
       case 'GETDEL': { const v = get(key)?.value ?? null; data.delete(key); return v; }
-      case 'SET': data.set(key, { value: a[0], until: a[1] === 'EX' ? now() + a[2] * 1000 : 0 }); return 'OK';
+      case 'SET': {
+        const until = a[1] === 'EX' ? now() + a[2] * 1000 : a[1] === 'KEEPTTL' ? get(key)?.until ?? 0 : 0;
+        data.set(key, { value: a[0], until });
+        return 'OK';
+      }
       case 'INCR': { const e = get(key) ?? { value: 0 }; e.value += 1; data.set(key, e); return e.value; }
       case 'EXPIRE': { const e = get(key); if (e) e.until = now() + a[0] * 1000; return e ? 1 : 0; }
       case 'HSET': hash(key).set(a[0], a[1]); return 1;

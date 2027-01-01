@@ -25,7 +25,7 @@ async function setup() {
 
 test('the feed is shown only to devices the Mac switched on', async () => {
   const { relay, device, status, allow } = await setup();
-  const feed = { updated_at: 9, events: [{ title: 'Standup', start: '2027-01-04', notes: 'secret' }], todos: [] };
+  const feed = { updated_at: 9, events: [{ title: 'Standup', start: '2099-01-04', notes: 'secret' }], todos: [] };
   assert.equal((await relay.putFeed(req('PUT', FEED, feed))).status, 200);
   assert.equal('feed' in (await status()), false);
   assert.equal((await relay.devices(req('PATCH', device.token, { feed: true }))).status, 401);
@@ -47,18 +47,33 @@ test('each secret does only its own job', async () => {
   assert.equal((await unset.putFeed(req('PUT', '', {}))).status, 401);
 });
 
+test('ended events are deleted from the relay', async (t) => {
+  const { relay, status, allow } = await setup();
+  await allow(true);
+  const now = Date.now();
+  const at = (ms) => new Date(now + ms).toISOString();
+  const event = (title, ms) => ({ title, start: at(ms - 3600_000), end: at(ms) });
+  await relay.putFeed(req('PUT', FEED, { events: [event('over', -1000), event('soon', 60_000), event('later', 7200_000)], todos: [] }));
+  const titles = async () => (await status()).feed.events.map((e) => e.title);
+  assert.deepEqual(await titles(), ['soon', 'later']);
+  t.mock.timers.enable({ apis: ['Date'], now: now + 120_000 });
+  assert.deepEqual(await titles(), ['later']);
+  t.mock.timers.setTime(now);                                  // removed from storage, not only hidden
+  assert.deepEqual(await titles(), ['later']);
+});
+
 test('the Google script sends what the relay expects', async () => {
   const { relay, status, allow } = await setup();
   await allow(true);
   let sent;
   const context = {
     Calendar: { Events: { list: () => ({ items: [
-      { summary: 'Standup', start: { dateTime: '2027-01-04T10:00:00+09:00' }, end: { dateTime: '2027-01-04T10:15:00+09:00' } },
-      { summary: 'Doctor', visibility: 'private', start: { date: '2027-01-05' }, end: { date: '2027-01-06' } },
+      { summary: 'Standup', start: { dateTime: '2099-01-04T10:00:00+09:00' }, end: { dateTime: '2099-01-04T10:15:00+09:00' } },
+      { summary: 'Doctor', visibility: 'private', start: { date: '2099-01-05' }, end: { date: '2099-01-06' } },
     ] }) } },
     Tasks: {
       Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
-      Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2027-01-10T00:00:00.000Z' }] }) },
+      Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2099-01-10T00:00:00.000Z' }] }) },
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED })[k] }) },
     UrlFetchApp: { fetch: (url, options) => { sent = { url, options }; return { getResponseCode: () => 200 }; } },
@@ -72,5 +87,5 @@ test('the Google script sends what the relay expects', async () => {
   assert.equal(put.status, 200);
   const { feed } = await status();
   assert.deepEqual(feed.events.map((e) => [e.title, e.all_day]), [['Standup', false], ['Busy', true]]);
-  assert.deepEqual(feed.todos, [{ title: 'Pay tax', due: '2027-01-10' }, { title: 'Someday', due: '' }]);
+  assert.deepEqual(feed.todos, [{ title: 'Pay tax', due: '2099-01-10' }, { title: 'Someday', due: '' }]);
 });

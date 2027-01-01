@@ -15,6 +15,7 @@ function collect() {
     start: e.start.dateTime || e.start.date,
     end: e.end.dateTime || e.end.date,
     all_day: !e.start.dateTime,
+    until: Math.floor(new Date(e.end.dateTime || `${e.end.date}T00:00:00`).getTime() / 1000),
   }));
 
   const todos = [];

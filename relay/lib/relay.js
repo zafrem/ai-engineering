@@ -49,10 +49,18 @@ export function sanitizeFeed(f) {
     updated_at: Number.isInteger(f?.updated_at) ? f.updated_at : 0,
     events: list(f?.events, MAX_FEED).map((e) => ({
       title: text(e?.title, 80), start: text(e?.start, 30), end: text(e?.end, 30), all_day: e?.all_day === true,
+      until: Number.isInteger(e?.until) ? e.until : 0,      // when it ends, seconds
     })),
     todos: list(f?.todos, MAX_FEED).map((t) => ({ title: text(t?.title, 80), due: text(t?.due, 10) })),
   };
 }
+
+// An all-day date has no time zone. Without `until`, wait until it has ended everywhere (UTC-12).
+function ended(event, now) {
+  const until = event.until || Date.parse(event.end) / 1000 + (event.all_day ? 12 * 3600 : 0);
+  return until <= now;                                   // an unreadable end keeps the event
+}
+const dropEnded = (feed, now = Date.now() / 1000) => ({ ...feed, events: feed.events.filter((e) => !ended(e, now)) });
 
 async function readJson(request) {
   const raw = await request.text();
@@ -112,8 +120,11 @@ export function makeRelay(store, env = process.env) {
       const raw = await store('GET', 'status');
       const body = { snapshot: raw ? JSON.parse(raw) : null, server_time: Math.floor(Date.now() / 1000) };
       if (JSON.parse(device).feed === true) {                   // only devices the owner switched on
-        const feed = await store('GET', 'feed');
-        body.feed = feed ? JSON.parse(feed) : null;
+        const raw = await store('GET', 'feed');
+        body.feed = raw ? dropEnded(JSON.parse(raw)) : null;
+        if (raw && body.feed.events.length < JSON.parse(raw).events.length) {      // delete them here too
+          await store('SET', 'feed', JSON.stringify(body.feed), 'KEEPTTL');
+        }
       }
       return reply(200, body);
     },
@@ -122,7 +133,7 @@ export function makeRelay(store, env = process.env) {
       if (!isFeed(request)) return reply(401, { error: 'unauthorized' });
       const body = await readJson(request);
       if (!body) return reply(400, { error: 'invalid_request' });
-      await store('SET', 'feed', JSON.stringify(sanitizeFeed(body)), 'EX', FEED_TTL);
+      await store('SET', 'feed', JSON.stringify(dropEnded(sanitizeFeed(body))), 'EX', FEED_TTL);
       return reply(200, { ok: true });
     },
 
