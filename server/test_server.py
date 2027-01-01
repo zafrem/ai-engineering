@@ -38,6 +38,13 @@ class Lists(unittest.TestCase):
                                "a:pr-4": "pending_approval", "a:pr-5": "in_progress",
                                "a:issue-9": "todo", "a:next": "todo"})
 
+    def test_each_project_carries_its_last_activity_and_is_not_nagged_about(self):
+        self.assertIsNone(status.last_activity(None))
+        snap = status.Board(lambda: [project()], lambda repo: DATA).snapshot()
+        self.assertEqual(snap[0]["last_activity"], status.last_activity(DATA))
+        self.assertTrue(snap[0]["last_activity"])
+        self.assertFalse([w for w in status.summary(snap)["warnings"] if "no activity" in w])
+
     def test_stale(self):
         day = lambda d: dt.datetime(2026, 12, d, tzinfo=dt.timezone.utc)
         self.assertFalse(status.is_stale(project(), DATA, day(28)))

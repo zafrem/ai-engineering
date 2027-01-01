@@ -167,6 +167,19 @@ def pair_approve(code):
     return call(url, token, "POST", "/api/pair-approve", {"code": code.strip().upper()})
 
 
+def devices():
+    """Paired devices, the most recently seen first: [{"id", "name", "last_seen"}]."""
+    url, token = settings()
+    found = call(url, token, "GET", "/api/devices")["devices"]
+    return sorted(found, key=lambda d: -d.get("last_seen", 0))
+
+
+def revoke(device_id):
+    """The device loses access at once, and its waiting orders are removed."""
+    url, token = settings()
+    return call(url, token, "DELETE", f"/api/devices?id={quote(device_id)}")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--projects", default=os.path.join(HOME, "projects.yaml"))

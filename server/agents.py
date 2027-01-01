@@ -317,6 +317,13 @@ def make_handler(manager, token, board=None, projects_file=None, checks=None, wo
                 return self.send(200, {"projects": shown, "warnings": status.summary(snap)["warnings"]})
             if parts == ["api", "tasks"] and work:
                 return self.send(200, {"tasks": work.list()})
+            if parts == ["api", "devices"]:
+                try:
+                    return self.send(200, {"configured": True, "devices": relay.devices()})
+                except SystemExit:                       # no relay set up
+                    return self.send(200, {"configured": False, "devices": []})
+                except Exception as ex:
+                    return self.send(502, {"error": f"could not read the devices from the relay: {ex}"[:200]})
             if len(parts) == 3 and parts[:2] == ["api", "tasks"] and work and parts[2] in work.items:
                 t = work.view(parts[2])
                 return self.send(200, {**t, "plan_version": work.plan_version(t)})
@@ -370,6 +377,14 @@ def make_handler(manager, token, board=None, projects_file=None, checks=None, wo
                                                                 str(body.get("goal") or p["next"]))})
                 except (ValueError, OSError, subprocess.TimeoutExpired) as ex:
                     return self.send(400, {"error": str(ex)})
+            if len(parts) == 4 and parts[:2] == ["api", "devices"] and parts[3] == "remove":
+                try:
+                    relay.revoke(parts[2])
+                    return self.send(200, {"removed": parts[2]})
+                except SystemExit as ex:
+                    return self.send(409, {"error": str(ex)})
+                except Exception as ex:
+                    return self.send(502, {"error": f"not removed: {ex}"[:200]})
             if parts == ["api", "sessions"]:
                 try:
                     s = manager.start(body.get("agent"), body.get("cwd"), body.get("mode", "plan"))

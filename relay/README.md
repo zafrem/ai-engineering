@@ -123,7 +123,7 @@ curl -X POST https://<your address>/api/orders -H "Authorization: Bearer <token>
 
 ## Manage devices
 
-**Remove a device** (for example a lost phone), which also removes its waiting orders. In the menu bar app: **Phone and devices → Paired devices (relay)**, then choose the device. In a terminal:
+**Remove a device** (for example a lost phone), which also removes its waiting orders. The dashboard's **Devices** page lists them with the time each last connected and has a **Remove** button. In the menu bar app: **Phone and devices → Paired devices (relay)**. In a terminal:
 
 ```
 .venv/bin/python relay.py devices            # ids and names

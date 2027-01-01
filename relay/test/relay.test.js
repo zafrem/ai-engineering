@@ -121,3 +121,12 @@ test('requests expire and are limited', async (t) => {
   for (let i = 0; i < 5; i++) assert.equal((await one()).status, 201);
   assert.equal((await one()).status, 429);
 });
+
+test('the device list says when each device last called', async () => {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const { token } = await paired(relay);
+  const list = async () => (await (await relay.devices(req('GET', MAC))).json()).devices;
+  assert.equal((await list())[0].last_seen, 0);
+  await relay.getStatus(req('GET', token));
+  assert.ok(Math.abs((await list())[0].last_seen - Date.now() / 1000) < 5);
+});

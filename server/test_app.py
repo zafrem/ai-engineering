@@ -44,8 +44,8 @@ class AppCore(unittest.TestCase):
             return {"devices": [{"id": "dev-1", "name": "phone"}]}
 
         with mock.patch.object(app.relay, "settings", lambda: ("u", "t")), mock.patch.object(app.relay, "call", call):
-            self.assertEqual(app.paired_devices(), [{"id": "dev-1", "name": "phone"}])
-            app.remove_device("dev-1&x")
+            self.assertEqual(app.relay.devices(), [{"id": "dev-1", "name": "phone"}])
+            app.relay.revoke("dev-1&x")
         self.assertEqual(calls, [("GET", "/api/devices"), ("DELETE", "/api/devices?id=dev-1%26x")])
 
 

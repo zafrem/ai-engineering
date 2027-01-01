@@ -7,7 +7,6 @@ import subprocess
 import sys
 import threading
 import time
-from urllib.parse import quote
 
 import agents
 import appcore
@@ -28,18 +27,6 @@ def run_service(name, args):
 
     threading.Thread(target=watch, daemon=True).start()
     {"status": serve.main, "relay": relay.main, "agents": agents.main}[name](args)
-
-
-def paired_devices():
-    """Devices registered on the relay: [{"id", "name"}]."""
-    url, token = relay.settings()
-    return relay.call(url, token, "GET", "/api/devices")["devices"]
-
-
-def remove_device(device_id):
-    """The device loses access at once, and its waiting orders are removed."""
-    url, token = relay.settings()
-    relay.call(url, token, "DELETE", f"/api/devices?id={quote(device_id)}")
 
 
 def fill_device_menu(rumps, menu, devices, on_remove, on_refresh, note=""):
@@ -154,7 +141,7 @@ def menu_bar(quiet=False):
 
     def load_devices(_):
         try:
-            show_devices(paired_devices())
+            show_devices(relay.devices())
         except SystemExit:
             show_devices([], "No relay address set")
         except Exception:
@@ -166,7 +153,7 @@ def menu_bar(quiet=False):
             if rumps.alert(title=f"Remove {d['name']}?", ok="Remove", cancel="Cancel",
                            message=f"{d['id']} loses access now. To use it again, pair it again.") != 1:
                 return
-            remove_device(d["id"])
+            relay.revoke(d["id"])
             load_devices(None)
         return guarded(fn)
 

@@ -213,7 +213,7 @@ The structure of project repositories is not changed. The project list is kept i
 | FR-27 | Issues, PRs, CI results, and recent commits are fetched read-only from GitHub; people do not record them separately | 0 |
 | FR-28 | Items from all projects are collected into three lists, **In progress, To do, and Pending approval**, and sorted by priority | 0 |
 | FR-29 | Project status is one of active, on hold, or closed. There is a limit on the number of simultaneously active projects (default 3), and if it is exceeded, the user is asked to put one on hold | 0 |
-| FR-30 | Active projects with no activity for a certain period are flagged, and the user is asked whether to put them on hold | 0 |
+| FR-30 | Each project shows the date of its last activity. A project with none for a certain period is marked in the data, without an alert | 0 |
 | FR-31 | Dependencies between projects are recorded, and items blocked by preceding work are marked | 2 |
 
 ### External Device Integration

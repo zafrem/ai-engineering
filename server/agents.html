@@ -78,7 +78,8 @@
 <nav>
   <button id="nav-projects">Projects</button>
   <button id="nav-tasks">Tasks<span class="count" id="nav-count" hidden></span></button>
-  <button id="nav-new">＋ New agent</button>
+  <button id="nav-devices">Devices</button>
+  <button id="nav-new">New agent</button>
   <h3 id="h-sessions">Agents here</h3><div id="sessions"></div>
   <h3>In your terminals</h3><div id="detected"></div>
 </nav>
@@ -121,6 +122,11 @@
       </div>
     </form>
     <div id="task-list"></div>
+  </div>
+  <div class="view" id="devices" hidden>
+    <h1>Devices</h1>
+    <p class="dim">Devices paired with the relay, the most recently seen first. A removed device loses access at once.</p>
+    <div id="device-list"><p class="dim">Loading…</p></div>
   </div>
   <div class="view" id="task" hidden>
     <div class="head narrow"><h2 class="grow" id="task-title"></h2><button id="task-stop">Stop</button></div>
@@ -179,7 +185,7 @@ const act = fn => async event => { if (event) event.preventDefault(); try { awai
 function show(next, id = null) {
   view = next; current = id; delete seen.chat;
   if (next === 'chat') { $('log').replaceChildren(); $('title').textContent = ''; $('state').textContent = '' }
-  for (const v of ['projects', 'new', 'tasks', 'task', 'check', 'chat']) $(v).hidden = v !== view;
+  for (const v of ['projects', 'new', 'tasks', 'task', 'devices', 'check', 'chat']) $(v).hidden = v !== view;
   $('composer').hidden = view !== 'chat';
   drawNav();
   if (view === 'chat') { act(loadChat)(); $('text').focus() }
@@ -196,6 +202,7 @@ function navButton(label, note, dot, on, click) {
 function drawNav() {
   $('nav-projects').className = view === 'projects' ? 'on' : '';
   $('nav-new').className = view === 'new' ? 'on' : '';
+  $('nav-devices').className = view === 'devices' ? 'on' : '';
   $('nav-tasks').className = view === 'tasks' || view === 'task' ? 'on' : '';
   $('h-sessions').hidden = !state.sessions.length;
   $('sessions').replaceChildren(...state.sessions.map(s =>
@@ -414,6 +421,32 @@ async function loadTask() {
   }));
   if ($('task-note')) $('task-note').value = typed;
 }
+const ago = at => {                                  // last time the device called the relay
+  if (!at) return 'not seen since this was added';
+  const s = Math.max(0, Date.now() / 1000 - at);
+  return s < 90 ? 'connected now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(at * 1000).toLocaleString();
+};
+let confirming = null;                              // the device whose Remove was pressed once
+async function loadDevices() {
+  const {configured, devices} = await api('/api/devices');
+  const rows = devices.map(d => [d.id, d.name, ago(d.last_seen)]);
+  if (!changed('devices', [configured, rows, confirming])) return;
+  $('device-list').replaceChildren(...(devices.length ? devices.map(d => {
+    const now = ago(d.last_seen) === 'connected now';
+    const c = el('section', '', 'card item ' + (now ? 'done' : '')), head = el('div', '', 'head');
+    const remove = el('button', confirming === d.id ? 'Really remove?' : 'Remove', confirming === d.id ? 'primary' : '');
+    remove.onclick = act(async () => {
+      if (confirming !== d.id) { confirming = d.id; return loadDevices() }
+      confirming = null; remove.disabled = true;
+      await api(`/api/devices/${d.id}/remove`, {}); await loadDevices();
+    });
+    head.append(el('h2', d.name), el('small', d.id, 'grow'), el('span', ago(d.last_seen), 'chip' + (now ? ' done' : '')), remove);
+    c.style.cursor = 'default'; c.style.opacity = 1;
+    c.append(head);
+    return c;
+  }) : [el('p', configured ? 'No paired devices.' : 'No relay is set up.', 'dim')]));
+}
+
 function pickFolder(folder) {
   if (![...$('folder').options].some(o => o.value === folder)) {        // a project deeper than the top level
     const o = el('option', folder.split('/').pop()); o.value = folder; $('folder').append(o);
@@ -435,6 +468,7 @@ function projectCard(p, staged) {
   if (p.folder) { const b = el('button', 'Verify'); b.onclick = () => openCheck(p); head.insertBefore(b, pick) }
   card.append(head);
   if (p.path) card.append(el('small', p.path + (p.folder ? '' : ' (missing or outside the agent folder)')));
+  if (p.repo && p.last_activity) card.append(el('div', 'Last activity: ' + new Date(p.last_activity).toLocaleDateString(), 'dim'));
   if (p.error) card.append(el('small', 'GitHub: ' + p.error));
   if (p.status !== 'closed') {
     const groups = [['pending_approval', 'Needs you', 'you'], ['in_progress', 'In progress', 'run'], ['todo', 'To do', 'todo']].map(([key, label, kind]) => {
@@ -488,6 +522,7 @@ async function loadState() {
 
 $('nav-projects').onclick = () => { show('projects'); act(loadProjects)() };
 $('nav-new').onclick = () => show('new');
+$('nav-devices').onclick = () => { confirming = null; show('devices'); delete seen.devices; act(loadDevices)() };
 $('add-open').onclick = () => { $('add').hidden = !$('add').hidden };
 $('add').onsubmit = act(async () => {
   await api('/api/projects', Object.fromEntries(new FormData($('add'))));
@@ -534,6 +569,7 @@ const tick = async () => {
     if (view === 'check') await loadCheck();
     if (view === 'task') await loadTask();
     if (view === 'tasks') await loadTasks();
+    if (view === 'devices' && ticks % 5 === 0) await loadDevices();
     if (view === 'projects' && ticks % 10 === 0) await loadProjects();
     fail('', true);
   } catch (e) { fail(e.message, true) }

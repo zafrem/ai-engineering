@@ -43,17 +43,24 @@ def commits_of(data):
     return ref["target"]["history"]["nodes"] if ref else []
 
 
+def last_activity(data):
+    """The latest commit, issue or PR change on GitHub as an ISO time, or None."""
+    if data is None:
+        return None
+    stamps = [c["committedDate"] for c in commits_of(data)]
+    stamps += [n["updatedAt"] for k in ("issues", "pullRequests") for n in data[k]["nodes"]]
+    return max(stamps, key=lambda s: dt.datetime.fromisoformat(s.replace("Z", "+00:00")), default=None)
+
+
 def is_stale(project, data, today=None):
     """True when an active project has had no commit, PR or issue activity for STALE_DAYS."""
     if project["status"] != "active" or data is None:
         return False
-    stamps = [c["committedDate"] for c in commits_of(data)]
-    stamps += [n["updatedAt"] for k in ("issues", "pullRequests") for n in data[k]["nodes"]]
-    if not stamps:
+    stamp = last_activity(data)
+    if not stamp:
         return True
     today = today or dt.datetime.now(dt.timezone.utc)
-    last = max(dt.datetime.fromisoformat(s.replace("Z", "+00:00")) for s in stamps)
-    return (today - last).days >= STALE_DAYS
+    return (today - dt.datetime.fromisoformat(stamp.replace("Z", "+00:00"))).days >= STALE_DAYS
 
 
 class Board:
@@ -81,7 +88,7 @@ class Board:
                 e = self._repo(p["repo"]) if p["repo"] and p["status"] != "closed" else None
                 data = e and e["data"]
                 tasks = tasks_of(p, data) if p["status"] != "closed" else []
-                out.append({**p, "tasks": tasks, "stale": is_stale(p, data),
+                out.append({**p, "tasks": tasks, "stale": is_stale(p, data), "last_activity": last_activity(data),
                             "error": e and e["error"], "fetched_at": e and e["fetched_at"],
                             "counts": {k: sum(t["list"] == k for t in tasks) for k in LISTS},
                             "recent_commits": [c["messageHeadline"] for c in commits_of(data)]})
@@ -107,7 +114,6 @@ def summary(snapshot):
     warnings = []
     if len(active) > ACTIVE_LIMIT:
         warnings.append(f"{len(active)} active projects, limit {ACTIVE_LIMIT}: put one on hold")
-    warnings += [f"{p['id']}: no activity for {STALE_DAYS} days, put it on hold?" for p in snapshot if p["stale"]]
     warnings += [f"{p['id']}: GitHub data may be out of date ({p['error']})" for p in snapshot if p["error"]]
     return {"projects": sum(p["status"] != "closed" for p in snapshot),
             "counts": {k: sum(t["list"] == k for t in tasks) for k in LISTS},

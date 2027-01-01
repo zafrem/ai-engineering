@@ -60,7 +60,10 @@ export function makeRelay(store, env = process.env) {
   };
   const deviceOf = async (request) => {
     const t = bearer(request);
-    return t ? store('HGET', 'devices', sha(t)) : null;
+    if (!t) return null;
+    const device = await store('HGET', 'devices', sha(t));
+    if (device) await store('HSET', 'seen', sha(t), String(Math.floor(Date.now() / 1000)));
+    return device;
   };
   // Pending orders, oldest first. Old ones are removed here: hash fields cannot expire by themselves.
   const pending = async () => {
@@ -205,12 +208,16 @@ export function makeRelay(store, env = process.env) {
         const found = all.find((d) => d.id === id);
         if (!found) return reply(404, { error: 'no_such_device' });
         await store('HDEL', 'devices', found.hash);
+        await store('HDEL', 'seen', found.hash);
         for (const order of await pending()) {                    // a removed device's orders go too
           if (order.device_id === id) await store('HDEL', 'orders', order.id);
         }
         return reply(200, { revoked: id });
       }
-      return reply(200, { devices: all.map(({ id, name }) => ({ id, name })) });
+      const seen = await store('HGETALL', 'seen');
+      const at = {};
+      for (let i = 0; i < seen.length; i += 2) at[seen[i]] = Number(seen[i + 1]);
+      return reply(200, { devices: all.map(({ id, name, hash }) => ({ id, name, last_seen: at[hash] || 0 })) });
     },
   };
 }
