@@ -286,6 +286,7 @@ Because the Clips stage spends credits, the frame-review approval is also the cr
 | FR-82 | A paired device may leave an order (project and text) on the relay. The dashboard files it as a task in the Backlog and deletes it from the relay. An order starts nothing, so it needs no signature (compare FR-52); it expires after 7 days | 1 |
 | FR-83 | A script in the owner's Google account may send event and task titles to the relay with its own secret, which allows nothing else. Only devices the Mac has switched on receive them; they are kept at most 24 hours, and what is past (ended events, overdue to-dos, mail from before today) is deleted | 2 |
 | FR-84 | The script may also send the sender name, subject and time of unread mail received today, never a body or address. A device receives mail only if the Mac switched mail on for it, separately from the calendar | 2 |
+| FR-85 | The script may take 30 sentences at a time from the owner's spreadsheet, with a question every third, without repeating until a category is used up. The relay gives every paired device one at a time, changing every 10 minutes between 8:00 and 21:00 and none at night | 2 |
 
 **Trust model for media workers.** A media worker is fixed code kept in the server's repository. It is not an agent, makes no decisions with a language model, and is not driven by instructions found on the web pages it operates. It cannot run in the sandbox of NFR-03, because it needs the owner's logged-in browser session. In place of NFR-01 and NFR-03:
 

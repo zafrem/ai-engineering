@@ -1,9 +1,12 @@
 // Sends your calendar, to-do and unread mail titles to your own relay. What is past is not sent. Runs in your Google account (Apps Script).
-// Script properties: RELAY_URL (https://<your address>) and FEED_TOKEN.
+// Script properties: RELAY_URL (https://<your address>), FEED_TOKEN and, for sentences, SHEET_ID.
 const DAYS = 1;          // today and this many days after it: 1 = today and tomorrow
 const MAX = 30;
 const MAX_MAIL = 15;     // unread mail received today
 const SKIP_CALENDARS = null;   // e.g. /old|archive/i to leave some of your own calendars out. Default: every calendar you own that is ticked
+const SENTENCES = 30;          // how many are sent at a time
+const SENTENCE_HOURS = [8, 21];  // shown from 8:00 until 21:00, one every 10 minutes
+const QUESTION_EVERY = 3;      // every third one is a question to answer
 const SECRET = /인증|verification|verify|one.?time|\bOTP\b|\bcode\b|password|비밀번호/i;
 
 const seconds = (date) => Math.floor(date.getTime() / 1000);
@@ -63,6 +66,74 @@ function events_(now, to) {
   }));
 }
 
+// Which 10-minute slot of showing time this is, counted across days. Nights are not counted,
+// so a set of SENTENCES lasts SENTENCES * 10 minutes of showing time. The relay counts the same way.
+function slot_(now) {
+  const [from, until] = SENTENCE_HOURS;
+  const day = Math.floor((seconds(now) - now.getTimezoneOffset() * 60) / 86400);
+  const minute = now.getHours() * 60 + now.getMinutes() - from * 60;
+  return day * (until - from) * 6 + Math.floor(Math.min(Math.max(minute, 0), (until - from) * 60) / 10);
+}
+
+// A fixed but random-looking order that changes with every round.
+function hash_(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+// The next sentences, the same share of each category. No sentence comes again until its category
+// has been gone through. `cursor` remembers {category: [round, position]}.
+function next_(rows, counts, cursor) {
+  const groups = {};
+  for (const r of rows) (groups[(r[0] || '').trim().toLowerCase()] ||= []).push(r[1].trim());
+  const pick = (names, count) => {
+    const left = Object.fromEntries(names.map((n) => [n, groups[n].length]));     // no repeat inside a set
+    const out = [];
+    while (out.length < count && names.some((n) => left[n])) {
+      for (const name of names) {
+        if (!left[name] || out.length >= count) continue;
+        let [round, position] = cursor[name] || [0, 0];
+        if (position >= groups[name].length) { round += 1; position = 0; }
+        const order = [...groups[name]].sort((a, b) => hash_(round + a) - hash_(round + b));
+        out.push({ text: order[position].slice(0, 150), q: name === 'question' });
+        cursor[name] = [round, position + 1];
+        left[name] -= 1;
+      }
+    }
+    return out;
+  };
+  const questions = groups.question ? pick(['question'], counts.questions) : [];
+  const others = pick(Object.keys(groups).filter((n) => n !== 'question').sort(), counts.all - questions.length);
+  const list = [];
+  while (others.length || questions.length) {
+    const ask = questions.length && (list.length % QUESTION_EVERY === QUESTION_EVERY - 1 || !others.length);
+    list.push((ask ? questions : others).shift());
+  }
+  return list;
+}
+
+// A set from your spreadsheet (column A: category, column B: sentence), replaced after it has been shown.
+// Rows with the category "question" are mixed in as every QUESTION_EVERY-th item.
+function sentences_(store, now) {
+  const id = (store.getProperty('SHEET_ID') || '').trim();
+  if (!id || typeof Sheets === 'undefined') return [];
+  const period = Math.floor(slot_(now) / SENTENCES);
+  const kept = JSON.parse(store.getProperty('PICKED') || 'null');
+  if (kept && kept.id === id && kept.period === period) return kept.list;
+  try {
+    const rows = (Sheets.Spreadsheets.Values.get(id, 'A2:B').values || []).filter((r) => (r[1] || '').trim());
+    const cursor = JSON.parse(store.getProperty('CURSOR') || '{}');
+    const list = next_(rows, { all: SENTENCES, questions: Math.floor(SENTENCES / QUESTION_EVERY) }, cursor);
+    store.setProperty('PICKED', JSON.stringify({ id, period, list }));
+    store.setProperty('CURSOR', JSON.stringify(cursor));
+    return list;
+  } catch (error) {                          // the calendar must still be sent
+    console.warn('The sentence sheet could not be read: ' + error.message);
+    return kept ? kept.list : [];
+  }
+}
+
 // The trailing underscore keeps this out of the editor's Run list: it only reads, it sends nothing.
 function collect_() {
   const now = new Date();
@@ -100,13 +171,20 @@ function settings_(all) {
 function send() {
   const { url, token } = settings_(PropertiesService.getScriptProperties().getProperties());
   const feed = collect_();
+  Object.assign(feed, { sentences: sentences_(PropertiesService.getScriptProperties(), new Date()), sentence_hours: SENTENCE_HOURS });
   const response = UrlFetchApp.fetch(url + '/api/feed', {
     method: 'put', contentType: 'application/json', payload: JSON.stringify(feed),
     headers: { Authorization: 'Bearer ' + token }, followRedirects: false, muteHttpExceptions: true,
   });
   const code = response.getResponseCode();
   if (code !== 200) throw new Error('The relay answered ' + code);
-  console.log(`Sent ${feed.events.length} events and ${feed.todos.length} to-dos and ${feed.mail.length} mails to ${url}`);
+  console.log(`Sent ${feed.events.length} events and ${feed.todos.length} to-dos and ${feed.mail.length} mails and ${feed.sentences.length} sentences to ${url}`);
+}
+
+// After editing the sheet: pick a new set now instead of waiting.
+function newSentences() {
+  PropertiesService.getScriptProperties().deleteProperty('PICKED');
+  send();
 }
 
 // Run once: sends now and then every 10 minutes. Running it again does not add a second timer.

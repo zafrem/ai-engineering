@@ -105,7 +105,7 @@ test('the Google script sends what the relay expects', async () => {
       Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
       Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2099-01-10T00:00:00.000Z' }, { title: 'Overdue', due: '2000-01-01T00:00:00.000Z' }] }) },
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED }) }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED }), getProperty: () => null }) },
     UrlFetchApp: { fetch: (url, options) => { sent = { url, options }; return { getResponseCode: () => 200 }; } },
   };
   vm.runInNewContext(`${readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8')}\nsend();`, context);
@@ -153,4 +153,54 @@ test('the time zone offset is kept so a device can tell today from tomorrow', as
   assert.equal('tz' in (await status()).feed, false);
   await relay.putFeed(req('PUT', FEED, { updated_at: 3, tz: 'x', events: [], todos: [] }));
   assert.equal('tz' in (await status()).feed, false);
+});
+
+function script(kept, rows, counter = { reads: 0 }) {
+  const context = {
+    console, store: { getProperty: (k) => kept[k] ?? null, setProperty: (k, v) => { kept[k] = v; } },
+    Sheets: { Spreadsheets: { Values: { get: () => { counter.reads += 1; return { values: rows }; } } } },
+  };
+  vm.createContext(context);
+  vm.runInContext(readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8'), context);
+  return (when) => JSON.parse(vm.runInContext(`JSON.stringify(sentences_(store, new Date(${when.getTime()})))`, context));
+}
+
+test('a set of 30 lasts 300 showing minutes and nothing repeats until a category is used up', () => {
+  const rows = [...Array(150)].map((_, i) => [i < 50 ? 'question' : 'daily', `sentence ${i}`]);
+  for (let i = 0; i < 40; i++) rows.push(['work', `work ${i}`]);               // far fewer than daily
+  const counter = { reads: 0 };
+  const pick = script({ SHEET_ID: 'sheet' }, rows, counter);
+  const day = (d, h, m = 0) => new Date(2099, 0, d, h, m);
+  const first = pick(day(5, 8));
+  assert.equal(first.length, 30);
+  assert.deepEqual(first.flatMap((s, i) => (s.q ? [i] : [])), [2, 5, 8, 11, 14, 17, 20, 23, 26, 29]);
+  assert.equal(first.filter((s) => s.text.startsWith('work')).length, 10);     // a third, as questions and daily
+  const seen = first.map((s) => s.text);
+  let sets = 1;
+  for (let d = 5; d < 8; d++) {
+    for (let minutes = 8 * 60; minutes < 24 * 60; minutes += 10) {
+      const list = pick(day(d, 0, minutes));
+      if (list[0].text !== seen[seen.length - 30]) { seen.push(...list.map((s) => s.text)); sets += 1; }
+    }
+  }
+  assert.equal(counter.reads, sets);
+  assert.ok(sets >= 7 && sets <= 9, `${sets} sets in three days of 13 showing hours`);   // 2.6 a day
+  const count = (start) => seen.filter((t) => t.startsWith(start));
+  assert.equal(new Set(count('work').slice(0, 40)).size, 40);                  // every one before any repeat
+  assert.equal(new Set(seen.filter((t) => Number(t.split(' ')[1]) < 50 && t.startsWith('sentence')).slice(0, 50)).size, 50);
+});
+
+test('one sentence every 10 minutes between 8:00 and 21:00, none at night, without calendar permission', async (t) => {
+  const { relay, status } = await setup();
+  const list = [...Array(30)].map((_, i) => ({ text: `s${i}`, q: i === 1 }));
+  const local = (h, m) => Date.UTC(2099, 0, 5, h - 9, m);
+  t.mock.timers.enable({ apis: ['Date'], now: local(8, 0) });            // the feed expires after a day
+  await relay.putFeed(req('PUT', FEED, { tz: 540, sentence_hours: [8, 21], sentences: list }));
+  const at = async (h, m) => { t.mock.timers.setTime(local(h, m)); return (await status()).sentence; };
+  const first = await at(8, 0);
+  assert.equal((await status()).sentence.text, first.text);
+  assert.equal('feed' in (await status()), false);
+  assert.notEqual((await at(8, 10)).text, first.text);
+  assert.ok(await at(20, 59));
+  for (const [h, m] of [[21, 0], [23, 30], [7, 59]]) assert.equal(await at(h, m), undefined, `${h}:${m}`);
 });

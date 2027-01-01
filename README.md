@@ -61,6 +61,7 @@ port is opened.
 | You can, from a paired device | You cannot |
 | --- | --- |
 | See projects and the stage of each task | Start, approve or cancel a task |
+| See an English sentence or question, from your own sheet |  |
 | Leave an order, which is filed in the Backlog | Run anything on the Mac |
 | See your calendar, to-do and unread mail titles, if you switch them on for that device | Read mail bodies, or send anything |
 

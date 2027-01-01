@@ -29,6 +29,14 @@ No mail bodies or addresses, no event descriptions, guests or places. Events mar
 4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar, tasks and mail headers, and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos and K mails to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
 5. In the dashboard, open **Devices** and tick **Calendar & to-do** and **Mail** for each device that may see them (both off by default). Or: `relay.py feed <device_id> on`, `relay.py mail <device_id> on`.
 
+## English sentences (optional)
+
+1. Put a Google Sheet in your Drive with the header row `category`, `sentence`. Use `question` as the category for a question you should answer; any other category is a plain sentence. (A `.xlsx` or CSV file has to be imported or saved as a Google Sheet.)
+2. Add the script property `SHEET_ID`: the part of the sheet's address between `/d/` and `/edit`.
+3. Run `install` again and allow reading spreadsheets.
+
+One sentence is shown at a time, changing every 10 minutes **from 8:00 to 21:00**, and none at night (`SENTENCE_HOURS` in `Code.gs`). The script takes 30 rows at a time in a random order, every third one a question, and takes the next 30 after 300 minutes of showing time. The other categories get equal shares, and no sentence comes again until its category has been gone through. It is shown on **every paired device**. After editing the sheet, run `newSentences` to see it at once.
+
 ## If it does not work
 
 | You see | Fix |

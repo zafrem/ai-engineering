@@ -18,6 +18,9 @@ const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const FEED_TTL = 24 * 3600;           // personal data is not kept longer than this
 const MAX_FEED = 30;
 const MAX_MAIL = 15;
+const MAX_SENTENCES = 30;
+const SENTENCE_SECONDS = 600;         // the one shown changes this often
+const hours = (h) => Array.isArray(h) && h.length === 2 && h.every(Number.isInteger) && h[0] >= 0 && h[0] < h[1] && h[1] <= 24;
 const FEED_LISTS = ['events', 'todos', 'mail'];
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
@@ -51,6 +54,8 @@ export function sanitizeFeed(f) {
     updated_at: Number.isInteger(f?.updated_at) ? f.updated_at : 0,
     // The owner's UTC offset in minutes, so a device can tell "today" and "tomorrow" without knowing the time zone.
     ...(Number.isInteger(f?.tz) && Math.abs(f.tz) <= 14 * 60 ? { tz: f.tz } : {}),
+    sentences: list(f?.sentences, MAX_SENTENCES).map((s) => ({ text: text(s?.text, 150), q: s?.q === true })).filter((s) => s.text),
+    ...(hours(f?.sentence_hours) ? { sentence_hours: f.sentence_hours } : {}),   // shown between these local hours
     events: list(f?.events, MAX_FEED).map((e) => ({
       title: text(e?.title, 80), start: text(e?.start, 30), end: text(e?.end, 30), all_day: e?.all_day === true,
       until: Number.isInteger(e?.until) ? e.until : 0,      // when it ends, seconds
@@ -78,6 +83,23 @@ const dropPast = (feed, now = Date.now() / 1000) => ({
   ...feed, ...Object.fromEntries(FEED_LISTS.map((k) => [k, (feed[k] || []).filter((item) => !past[k](item, now))])),
 });
 const size = (feed) => FEED_LISTS.reduce((n, k) => n + (feed[k]?.length || 0), 0);
+
+// Every device shows the same sentence at the same time, and none outside the showing hours.
+// The slot is counted over showing time only, as in the Google script.
+function sentenceOf(feed, now = Date.now() / 1000) {
+  const n = feed?.sentences?.length;
+  if (!n) return null;
+  let slot = Math.floor(now / SENTENCE_SECONDS);
+  if (feed.sentence_hours && feed.tz !== undefined) {
+    const [from, until] = feed.sentence_hours;
+    const local = now + feed.tz * 60;
+    const minute = Math.floor((local % 86400) / 60);
+    if (minute < from * 60 || minute >= until * 60) return null;
+    slot = Math.floor(local / 86400) * (until - from) * 6 + Math.floor((minute - from * 60) / 10);
+  }
+  const s = feed.sentences[slot % n];
+  return { text: s.text, question: s.q };
+}
 
 async function readJson(request) {
   const raw = await request.text();
@@ -136,9 +158,11 @@ export function makeRelay(store, env = process.env) {
       if (!device) return reply(401, { error: 'unauthorized' });
       const raw = await store('GET', 'status');
       const body = { snapshot: raw ? JSON.parse(raw) : null, server_time: Math.floor(Date.now() / 1000) };
-      const allowed = JSON.parse(device);                       // only what the owner switched on
+      const stored = await store('GET', 'feed');
+      const sentence = sentenceOf(stored ? JSON.parse(stored) : null);     // not personal: every paired device
+      if (sentence) body.sentence = sentence;
+      const allowed = JSON.parse(device);                       // the rest only as the owner switched on
       if (allowed.feed === true || allowed.mail === true) {
-        const stored = await store('GET', 'feed');
         body.feed = null;
         if (stored) {
           const before = JSON.parse(stored);

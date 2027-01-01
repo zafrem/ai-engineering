@@ -29,6 +29,14 @@ function render(snapshot) {
   $('app').replaceChildren(...nodes);
 }
 
+function renderSentence(sentence) {
+  if (!sentence) return $('sentence').replaceChildren();
+  const card = el('div', '', 'card');
+  if (sentence.question) card.append(el('small', 'Your turn: answer in English'), el('br'));
+  card.append(el('strong', sentence.text));
+  $('sentence').replaceChildren(card);
+}
+
 // Calendar, to-do and mail, each present only when the Mac switched it on for this device.
 function renderFeed(feed) {
   const nodes = [];
@@ -111,13 +119,15 @@ async function load() {
       localStorage.removeItem('token');
       $('app').replaceChildren();
       renderFeed(null);
+      renderSentence(null);
       $('order').hidden = true;
       $('reg').hidden = false;
       $('note').textContent = 'Not paired';
       return;
     }
     if (!r.ok) throw new Error();
-    const { snapshot, server_time: now, feed } = await r.json();
+    const { snapshot, server_time: now, feed, sentence } = await r.json();
+    renderSentence(sentence);
     renderFeed(feed);
     if (!snapshot) { $('note').textContent = 'No status received from the Mac yet.'; return; }
     render(snapshot);
