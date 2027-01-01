@@ -87,7 +87,11 @@ function hash_(text) {
 // has been gone through. `cursor` remembers {category: [round, position]}.
 function next_(rows, counts, cursor) {
   const groups = {};
-  for (const r of rows) (groups[(r[0] || '').trim().toLowerCase()] ||= []).push(r[1].trim());
+  for (const r of rows) {
+    const name = (r[0] || '').trim().toLowerCase();
+    if (!groups[name]) groups[name] = [];
+    groups[name].push(r[1].trim());
+  }
   const pick = (names, count) => {
     const left = Object.fromEntries(names.map((n) => [n, groups[n].length]));     // no repeat inside a set
     const out = [];

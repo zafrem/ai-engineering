@@ -265,3 +265,8 @@ test('an allowed device completes a listed to-do through the Google script', asy
   await relay.devices(req('DELETE', MAC, null, `/api/devices?id=${device.device_id}`));
   assert.deepEqual((await (await relay.done(req('GET', FEED))).json()).ids, []);   // a removed device's request goes too
 });
+
+test('the Google script avoids syntax the Apps Script editor rejects', () => {
+  const code = readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8');
+  assert.doesNotMatch(code, /\|\|=|&&=|\?\?=|\d_\d/);
+});
