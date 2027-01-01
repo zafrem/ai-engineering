@@ -9,7 +9,7 @@ Mac (relay.py push)  ── status ──>  Vercel + Upstash Redis  <── stat
 Mac (dashboard)      <── orders ──
 ```
 
-What leaves the Mac: project ID and name, task ID, stage, list, progress, short title, one-line approval summary, update time, and whether a project has a folder (yes or no). **Titles of private-repository issues and PRs are included.** Local folder paths are not sent.
+What leaves the Mac: project ID and name; for GitHub items and unfinished dashboard tasks the task ID, stage, list, progress, short title, one-line approval summary, update time, and whether a project has a folder (yes or no). **Titles of private-repository issues and PRs are included.** Local folder paths are not sent.
 
 ## What you need
 
@@ -66,6 +66,14 @@ Either of these. The Mac must be on and online.
 
 ## Connect an external device
 
+**Device without a keyboard (ESP32):** it asks the relay for a 6-character code (`POST /api/pair-request`), shows it on its screen and polls `POST /api/pair-poll`. On the Mac, check that the code is the one on the device, then approve it:
+
+```
+.venv/bin/python relay.py pair-approve ABC234
+```
+
+The device collects its token once (a second poll answers 410). A request lives 10 minutes; at most 5 requests per address and 30 in total per 10 minutes. Only the Mac can approve, and the approval needs the Mac token.
+
 Make a one-time code on the Mac (8 characters, valid for 10 minutes), or use **Pairing code for phone (relay)** in the menu bar app:
 
 ```
@@ -105,7 +113,7 @@ On the phone page, choose a project, write what should be done (up to 2,000 char
 - The **dashboard** on the Mac (`agents.py`, or the menu bar app) checks every 30 seconds and files each order as a task in the Backlog. Then the order is deleted from the relay. `push` alone does not take orders.
 - The history of the task says which device added it. Read it before you press **Begin**: anyone holding a paired device can write one.
 - Only projects with a local folder are offered. An order waits on the relay for up to 7 days, and you can remove it there until the Mac takes it. At most 50 can wait.
-- A task in the Backlog is not part of the status snapshot, so the phone does not list it after the Mac took it.
+- After the Mac took it, the task shows under its project with its stage and what it waits for (needs `push` running). Finished and cancelled tasks are not listed. Only the title is sent, not the description or the results.
 
 From your own device:
 
@@ -115,7 +123,7 @@ curl -X POST https://<your address>/api/orders -H "Authorization: Bearer <token>
 
 ## Manage devices
 
-**Remove a device** (for example a lost phone), which also removes its waiting orders:
+**Remove a device** (for example a lost phone), which also removes its waiting orders. In the menu bar app: **Phone and devices → Paired devices (relay)**, then choose the device. In a terminal:
 
 ```
 .venv/bin/python relay.py devices            # ids and names

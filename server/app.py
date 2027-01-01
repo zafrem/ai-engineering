@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import quote
 
 import agents
 import appcore
@@ -27,6 +28,30 @@ def run_service(name, args):
 
     threading.Thread(target=watch, daemon=True).start()
     {"status": serve.main, "relay": relay.main, "agents": agents.main}[name](args)
+
+
+def paired_devices():
+    """Devices registered on the relay: [{"id", "name"}]."""
+    url, token = relay.settings()
+    return relay.call(url, token, "GET", "/api/devices")["devices"]
+
+
+def remove_device(device_id):
+    """The device loses access at once, and its waiting orders are removed."""
+    url, token = relay.settings()
+    relay.call(url, token, "DELETE", f"/api/devices?id={quote(device_id)}")
+
+
+def fill_device_menu(rumps, menu, devices, on_remove, on_refresh, note=""):
+    """Rebuilds the submenu. Titles carry the id: two devices may have the same name."""
+    if len(menu):
+        menu.clear()
+    for d in devices:
+        menu.add(rumps.MenuItem(f"Remove {d['name']}  ({d['id']})…", callback=on_remove(d)))
+    if not devices:
+        menu.add(rumps.MenuItem(note or "No paired devices"))       # no callback: greyed out
+    menu.add(rumps.separator)
+    menu.add(rumps.MenuItem("Refresh list", callback=on_refresh))
 
 
 def menu_bar(quiet=False):
@@ -122,6 +147,29 @@ def menu_bar(quiet=False):
     def pair_phone(_):
         alert("Code for your phone", f"{relay.pair('phone')}\n\nValid for 10 minutes.")
 
+    devices_menu = rumps.MenuItem("Paired devices (relay)")
+
+    def show_devices(devices, note=""):
+        fill_device_menu(rumps, devices_menu, devices, on_remove, guarded(load_devices), note)
+
+    def load_devices(_):
+        try:
+            show_devices(paired_devices())
+        except SystemExit:
+            show_devices([], "No relay address set")
+        except Exception:
+            show_devices([], "Could not read the list")
+            raise
+
+    def on_remove(d):
+        def fn(_):
+            if rumps.alert(title=f"Remove {d['name']}?", ok="Remove", cancel="Cancel",
+                           message=f"{d['id']} loses access now. To use it again, pair it again.") != 1:
+                return
+            remove_device(d["id"])
+            load_devices(None)
+        return guarded(fn)
+
     def agent_folder(_):
         root = ask("Agent folder", "Agents can only start in folders inside this one.", default=settings["root"])
         if root:
@@ -177,6 +225,7 @@ def menu_bar(quiet=False):
             item("Open device status page", open_status),
             item("Pairing code for that page", pair_local),
             item("Pairing code for phone (relay)", pair_phone),
+            devices_menu,
             item("Set relay address…", relay_address)]},
         {"Settings": [
             item("Set GitHub token…", github_login),
@@ -195,6 +244,16 @@ def menu_bar(quiet=False):
             pass
     refresh(None)
     rumps.Timer(refresh, 3).start()
+    show_devices([], "Choose Refresh list")
+
+    def first_devices(timer):
+        timer.stop()
+        try:
+            load_devices(None)
+        except Exception:               # offline at start: the menu says so, no dialog
+            pass
+
+    rumps.Timer(first_devices, 1).start()
     if first_run:
         missing = [k for k, v in appcore.find_tools(settings["path"]).items() if not v]
         if missing:

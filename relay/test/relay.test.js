@@ -84,3 +84,40 @@ test('orders are limited, expire, and leave with their device', async (t) => {
   await relay.devices(req('DELETE', MAC, undefined, `/api/devices?id=${device_id}`));
   assert.equal(await count(), 0);
 });
+
+test('a device without a keyboard asks, the owner approves the code, the device collects the token once', async () => {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const asked = await relay.pairRequest(req('POST', null, { name: 'ESP32 <desk>' }));
+  assert.equal(asked.status, 201);
+  const { code, secret } = await asked.json();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{6}$/);
+  const poll = () => relay.pairPoll(req('POST', null, { secret }));
+  assert.equal((await poll()).status, 202);                                   // waiting for the owner
+  assert.equal((await relay.pairApprove(req('POST', null, { code }))).status, 401);
+  assert.equal((await relay.pairApprove(req('POST', 'x'.repeat(40), { code }))).status, 401);
+  assert.equal((await relay.pairApprove(req('POST', MAC, { code: 'AAAAAA' }))).status, 404);
+  assert.equal((await relay.pairApprove(req('POST', MAC, { code: code.toLowerCase() }))).status, 201);
+  assert.equal((await relay.pairApprove(req('POST', MAC, { code }))).status, 404);   // one use
+  const done = await (await poll()).json();
+  assert.equal(done.status, 'approved');
+  assert.equal((await poll()).status, 410);                                   // the token is handed over once
+  assert.equal((await relay.getStatus(req('GET', done.token))).status, 200);
+  const list = await (await relay.devices(req('GET', MAC))).json();
+  assert.equal(list.devices[0].name, 'ESP32 desk');                           // odd characters are dropped
+  assert.equal((await relay.pairPoll(req('POST', null, { secret: 'guess' }))).status, 410);
+  assert.equal((await relay.pairPoll(req('POST', null, {}))).status, 400);
+});
+
+test('requests expire and are limited', async (t) => {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const ask = () => relay.pairRequest(req('POST', null, {}));
+  const { code, secret } = await (await ask()).json();
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 11 * 60 * 1000 });
+  assert.equal((await relay.pairApprove(req('POST', MAC, { code }))).status, 404);
+  assert.equal((await relay.pairPoll(req('POST', null, { secret }))).status, 410);
+  t.mock.timers.reset();
+  const limited = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  const one = () => limited.pairRequest(req('POST', null, {}));
+  for (let i = 0; i < 5; i++) assert.equal((await one()).status, 201);
+  assert.equal((await one()).status, 429);
+});

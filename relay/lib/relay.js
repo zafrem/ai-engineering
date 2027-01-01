@@ -10,6 +10,11 @@ const MAX_FAILS = 5;
 const ORDER_TTL = 7 * 24 * 3600;
 const MAX_ORDERS = 50;
 const MAX_ORDER_TEXT = 2000;
+const REQUEST_TTL = 600;
+const REQUEST_CODE_LEN = 6;
+const REQUESTS_PER_IP = 5;          // per 10 minutes
+const REQUESTS_TOTAL = 30;          // per 10 minutes, all addresses together
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -109,6 +114,58 @@ export function makeRelay(store, env = process.env) {
       const id = `dev-${randomBytes(4).toString('hex')}`;
       await store('HSET', 'devices', sha(token), JSON.stringify({ id, name }));
       return reply(201, { device_id: id, token });
+    },
+
+    // A device with no keyboard asks for a code, shows it, and the owner approves that code on the Mac.
+    // Nothing here can read or change the board: a request only ever ends in a device token for the owner's Mac to hand out.
+    async pairRequest(request) {
+      const ip = (request.headers.get('x-forwarded-for') || 'unknown').split(',')[0].trim();
+      const counts = [[`preq-ip:${sha(ip)}`, REQUESTS_PER_IP], ['preq-all', REQUESTS_TOTAL]];
+      for (const [key, max] of counts) {
+        if ((await store('INCR', key)) === 1) await store('EXPIRE', key, REQUEST_TTL);
+        if (Number(await store('GET', key)) > max) return reply(429, { error: 'too_many_requests' });
+      }
+      const body = await readJson(request);
+      const name = text(body?.name, 40).replace(/[^\w .-]/g, '') || 'device';
+      const secret = randomBytes(24).toString('base64url');           // only the asking device knows it
+      for (let tries = 0; tries < 5; tries++) {
+        let code = '';
+        for (const b of randomBytes(REQUEST_CODE_LEN)) code += CODE_ALPHABET[b % CODE_ALPHABET.length];
+        const key = `preq:${sha(code)}`;
+        if (await store('GET', key)) continue;                       // the same code is already waiting
+        await store('SET', key, JSON.stringify({ name, secret_hash: sha(secret) }), 'EX', REQUEST_TTL);
+        await store('SET', `preq-wait:${sha(secret)}`, '1', 'EX', REQUEST_TTL);
+        return reply(201, { code, secret, expires_in: REQUEST_TTL });
+      }
+      return reply(503, { error: 'try_again' });
+    },
+
+    async pairApprove(request) {
+      if (!isMac(request)) return reply(401, { error: 'unauthorized' });
+      const body = await readJson(request);
+      const code = text(body?.code, 20).trim().toUpperCase();
+      const raw = code ? await store('GETDEL', `preq:${sha(code)}`) : null;
+      if (!raw) return reply(404, { error: 'no_such_request' });
+      const { name, secret_hash } = JSON.parse(raw);
+      const token = randomBytes(32).toString('base64url');
+      const id = `dev-${randomBytes(4).toString('hex')}`;
+      await store('HSET', 'devices', sha(token), JSON.stringify({ id, name }));
+      // Held only until the device collects it (once), or 10 minutes.
+      await store('SET', `pgrant:${secret_hash}`, JSON.stringify({ device_id: id, token }), 'EX', REQUEST_TTL);
+      return reply(201, { device_id: id, name });
+    },
+
+    async pairPoll(request) {
+      const body = await readJson(request);
+      const secret = text(body?.secret, 80);
+      if (!secret) return reply(400, { error: 'invalid_request' });
+      const grant = await store('GETDEL', `pgrant:${sha(secret)}`);
+      if (grant) {
+        await store('GETDEL', `preq-wait:${sha(secret)}`);
+        return reply(200, { status: 'approved', ...JSON.parse(grant) });
+      }
+      if (await store('GET', `preq-wait:${sha(secret)}`)) return reply(202, { status: 'pending' });
+      return reply(410, { error: 'expired_or_unknown' });       // never asked, timed out, or already collected
     },
 
     async orders(request) {

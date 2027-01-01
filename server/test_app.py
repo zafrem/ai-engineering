@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import app
 import appcore
 
 
@@ -34,6 +35,18 @@ class AppCore(unittest.TestCase):
         s = appcore.Services(dict(appcore.DEFAULTS))
         self.assertEqual(s.command("relay")[-3:], ["--run", "relay", "push"])
         self.assertIn("--root", s.command("agents"))
+
+    def test_paired_devices_are_listed_and_removed(self):
+        calls = []
+
+        def call(url, token, method, path, body=None):
+            calls.append((method, path))
+            return {"devices": [{"id": "dev-1", "name": "phone"}]}
+
+        with mock.patch.object(app.relay, "settings", lambda: ("u", "t")), mock.patch.object(app.relay, "call", call):
+            self.assertEqual(app.paired_devices(), [{"id": "dev-1", "name": "phone"}])
+            app.remove_device("dev-1&x")
+        self.assertEqual(calls, [("GET", "/api/devices"), ("DELETE", "/api/devices?id=dev-1%26x")])
 
 
 if __name__ == "__main__":

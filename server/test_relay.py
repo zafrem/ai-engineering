@@ -19,6 +19,25 @@ class Snapshot(unittest.TestCase):
         self.assertEqual([stages[f"a:pr-{n}"] for n in range(1, 6)],
                          ["ready", "draft", "ci_failed", "ready", "changes_asked"])
 
+    def test_dashboard_tasks_are_sent_without_their_content(self):
+        home = tempfile.mkdtemp()
+        work = tasks.Tasks(home, None, lambda pid: ({"id": pid}, home))
+        first = work.create("a", "Fix login", "secret goal text")
+        work.items[work.create("a", "Old", "x")].update(stage="done", status="done", waiting="")
+        work.items[first].update(stage="planning", waiting="start")
+        work._save(work.items[first])
+        for t in work.items.values():
+            work._save(t)
+        work.create("a", "Next idea", "x")
+        staged = relay.staged_tasks(home)
+        got = {t["short"]: (t["stage"], t["list"], t["progress"]) for t in staged["a"]}
+        self.assertEqual(got, {"Fix login": ("planning", "pending_approval", "plan to approve"),
+                               "Next idea": ("backlog", "todo", "waiting for Begin")})
+        s = relay.snapshot_of(status.Board(lambda: [project()], lambda repo: DATA).snapshot(), staged=staged)
+        self.assertIn("Fix login", str(s))
+        self.assertNotIn("secret goal", str(s))
+        self.assertEqual(set(s["projects"][0]["tasks"][0]), {"id", "stage", "list", "progress", "short"})
+
     def test_orders_are_only_filed_in_the_backlog(self):
         home = tempfile.mkdtemp()
 

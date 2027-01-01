@@ -38,13 +38,42 @@ def stage_of(task):
     return "ci_running" if task["ci"] in ("PENDING", "EXPECTED") else "changes_asked"
 
 
-def snapshot_of(board_snapshot, now=None):
+WAITING = {"begin": "waiting for Begin", "answers": "has questions for you", "start": "plan to approve",
+           "review": "waiting for your review", "qa": "waiting for your QA", "help": "needs your help",
+           "retry": "stopped, can retry"}
+
+
+def staged_tasks(home=None):
+    """Unfinished dashboard tasks by project, oldest first: short title, stage and what they wait for."""
+    folder, found = os.path.join(home or HOME, "tasks"), []
+    for name in os.listdir(folder) if os.path.isdir(folder) else []:
+        if name.endswith(".json"):
+            try:
+                with open(os.path.join(folder, name), encoding="utf-8") as f:
+                    found.append(json.load(f))
+            except (OSError, ValueError):
+                continue
+    by_project = {}
+    for t in sorted(found, key=lambda t: t["created"]):
+        if t["stage"] == "done":
+            continue
+        running = t["status"] == "running"
+        by_project.setdefault(t["project"], []).append({
+            "id": f"{t['project']}:task-{t['id']}", "stage": t["stage"],
+            "list": "in_progress" if running else "todo" if t["waiting"] == "begin" else "pending_approval",
+            "progress": "running" if running else WAITING.get(t["waiting"], ""),
+            "short": status.short(" ".join(t["title"].split()), 40)})
+    return by_project
+
+
+def snapshot_of(board_snapshot, now=None, staged=None):
     """Only the fields of FR-50. updated_at is the age of the oldest GitHub data, 0 if a read never worked."""
     active = [p for p in board_snapshot if p["status"] == "active"]
     ages = [p["fetched_at"] or 0 for p in active if p["repo"]]
     return {
         "updated_at": min(ages) if ages else int(now or time.time()),
-        "projects": [{"id": p["id"], "name": p["name"], "local": bool(p.get("path")), "tasks": [
+        "projects": [{"id": p["id"], "name": p["name"], "local": bool(p.get("path")),
+                      "tasks": (staged or {}).get(p["id"], []) + [
             {"id": t["id"], "stage": stage_of(t), "list": t["list"], "progress": "", "short": t["short"]}
             for t in p["tasks"]]} for p in active],
         "approvals": [{"task": a["task"], "summary": status.short(" ".join(a["summary"].split()), 80)}
@@ -132,6 +161,12 @@ def pair(name):
     return code
 
 
+def pair_approve(code):
+    """Approves a device that is showing this code on its own screen. Check the code against that screen."""
+    url, token = settings()
+    return call(url, token, "POST", "/api/pair-approve", {"code": code.strip().upper()})
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--projects", default=os.path.join(HOME, "projects.yaml"))
@@ -141,6 +176,7 @@ def main(argv=None):
     p.add_argument("--once", action="store_true")
     p.add_argument("--interval", type=int, default=30, choices=range(10, 301), metavar="10-300")
     sub.add_parser("pair").add_argument("--name", required=True)
+    sub.add_parser("pair-approve").add_argument("code")
     sub.add_parser("devices")
     sub.add_parser("revoke").add_argument("device_id")
     a = ap.parse_args(argv)
@@ -150,6 +186,12 @@ def main(argv=None):
 
     if a.cmd == "pair":
         print(f"One-time code (10 minutes): {pair(a.name)}")
+    elif a.cmd == "pair-approve":
+        try:
+            r = pair_approve(a.code)
+        except urllib.error.HTTPError as ex:
+            raise SystemExit("no such request (wrong code, already used, or older than 10 minutes)" if ex.code == 404 else f"failed: HTTP {ex.code}")
+        print(f"approved {r['name']} as {r['device_id']}. The device picks up its token within a few seconds.")
     elif a.cmd == "devices":
         for d in call(url, token, "GET", "/api/devices")["devices"]:
             print(d["id"], d["name"])
@@ -159,7 +201,7 @@ def main(argv=None):
         board = status.Board(lambda: projects.load(a.projects), github.fetch)
         while True:
             try:
-                call(url, token, "PUT", "/api/status", snapshot_of(board.snapshot()))
+                call(url, token, "PUT", "/api/status", snapshot_of(board.snapshot(), staged=staged_tasks()))
                 if a.once:
                     return print("pushed")
             except Exception as ex:                  # offline or a bad projects.yaml: try again later
