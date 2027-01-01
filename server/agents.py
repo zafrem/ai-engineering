@@ -377,6 +377,13 @@ def make_handler(manager, token, board=None, projects_file=None, checks=None, wo
                                                                 str(body.get("goal") or p["next"]))})
                 except (ValueError, OSError, subprocess.TimeoutExpired) as ex:
                     return self.send(400, {"error": str(ex)})
+            if len(parts) == 4 and parts[:2] == ["api", "devices"] and parts[3] == "feed":
+                try:
+                    return self.send(200, relay.set_feed(parts[2], body.get("feed") is True))
+                except SystemExit as ex:
+                    return self.send(409, {"error": str(ex)})
+                except Exception as ex:
+                    return self.send(502, {"error": f"not changed: {ex}"[:200]})
             if len(parts) == 4 and parts[:2] == ["api", "devices"] and parts[3] == "remove":
                 try:
                     relay.revoke(parts[2])

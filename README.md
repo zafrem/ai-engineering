@@ -51,6 +51,7 @@ Everything personal stays outside the repository, in `~/.ai-tasks/`.
 | `workers/blog/`, `templates/blog-project/` | Blog posts: format, checks, WordPress draft upload |
 | `templates/video-project/` | Folder layout and file formats for a video project |
 | `relay/` | Optional Vercel relay: status on a phone, and orders into the Backlog |
+| `integrations/google/` | Optional script: calendar and to-do titles on your devices |
 | `.claude/skills/work-evidence/` | The evidence rules agents follow before saying work is done |
 | `docs/SRS.md` | Requirements, including what is not built yet |
 

@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { makeRelay } from '../lib/relay.js';
+import { memoryStore } from '../lib/store.js';
+
+const MAC = 'm'.repeat(40);
+const FEED = 'f'.repeat(40);
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+const req = (method, token, body, path = '/api/x') =>
+  new Request(`http://relay.test${path}`, {
+    method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body && JSON.stringify(body),
+  });
+
+async function setup() {
+  const relay = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC, RELAY_FEED_TOKEN: FEED });
+  await relay.pair(req('POST', MAC, { name: 'phone', code_hash: sha('ABCD2345') }));
+  const device = await (await relay.register(req('POST', null, { code: 'ABCD2345' }))).json();
+  const status = async () => (await relay.getStatus(req('GET', device.token))).json();
+  const allow = (feed) => relay.devices(req('PATCH', MAC, { feed }, `/api/devices?id=${device.device_id}`));
+  return { relay, device, status, allow };
+}
+
+test('the feed is shown only to devices the Mac switched on', async () => {
+  const { relay, device, status, allow } = await setup();
+  const feed = { updated_at: 9, events: [{ title: 'Standup', start: '2027-01-04', notes: 'secret' }], todos: [] };
+  assert.equal((await relay.putFeed(req('PUT', FEED, feed))).status, 200);
+  assert.equal('feed' in (await status()), false);
+  assert.equal((await relay.devices(req('PATCH', device.token, { feed: true }))).status, 401);
+  assert.equal((await relay.devices(req('PATCH', FEED, { feed: true }))).status, 401);
+  await allow(true);
+  const seen = (await status()).feed;
+  assert.equal(seen.events[0].title, 'Standup');
+  assert.equal('notes' in seen.events[0], false);
+  await allow(false);
+  assert.equal('feed' in (await status()), false);
+});
+
+test('each secret does only its own job', async () => {
+  const { relay } = await setup();
+  assert.equal((await relay.putFeed(req('PUT', MAC, {}))).status, 401);
+  assert.equal((await relay.putStatus(req('PUT', FEED, {}))).status, 401);
+  assert.equal((await relay.devices(req('GET', FEED))).status, 401);
+  const unset = makeRelay(memoryStore(), { RELAY_MAC_TOKEN: MAC });
+  assert.equal((await unset.putFeed(req('PUT', '', {}))).status, 401);
+});
+
+test('the Google script sends what the relay expects', async () => {
+  const { relay, status, allow } = await setup();
+  await allow(true);
+  let sent;
+  const context = {
+    Calendar: { Events: { list: () => ({ items: [
+      { summary: 'Standup', start: { dateTime: '2027-01-04T10:00:00+09:00' }, end: { dateTime: '2027-01-04T10:15:00+09:00' } },
+      { summary: 'Doctor', visibility: 'private', start: { date: '2027-01-05' }, end: { date: '2027-01-06' } },
+    ] }) } },
+    Tasks: {
+      Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
+      Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2027-01-10T00:00:00.000Z' }] }) },
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED })[k] }) },
+    UrlFetchApp: { fetch: (url, options) => { sent = { url, options }; return { getResponseCode: () => 200 }; } },
+  };
+  vm.runInNewContext(`${readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8')}\nsend();`, context);
+  assert.equal(sent.url, 'https://r.example/api/feed');
+  assert.equal(sent.options.followRedirects, false);
+  const put = await relay.putFeed(new Request('http://relay.test/api/feed', {
+    method: 'PUT', headers: sent.options.headers, body: sent.options.payload,
+  }));
+  assert.equal(put.status, 200);
+  const { feed } = await status();
+  assert.deepEqual(feed.events.map((e) => [e.title, e.all_day]), [['Standup', false], ['Busy', true]]);
+  assert.deepEqual(feed.todos, [{ title: 'Pay tax', due: '2027-01-10' }, { title: 'Someday', due: '' }]);
+});

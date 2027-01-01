@@ -29,6 +29,29 @@ function render(snapshot) {
   $('app').replaceChildren(...nodes);
 }
 
+// Calendar and to-do, present only when the Mac switched them on for this device.
+function renderFeed(feed) {
+  const nodes = [];
+  if (feed) {
+    const when = (e) => (e.all_day
+      ? new Date(`${e.start}T00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', weekday: 'short' })
+      : new Date(e.start).toLocaleString([], { month: 'short', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit' }));
+    const section = (title, rows) => {
+      nodes.push(el('h3', title));
+      if (!rows.length) nodes.push(el('small', 'Nothing'));
+      for (const [main, sub] of rows) {
+        const card = el('div', '', 'card');
+        card.append(el('span', main), el('br'), el('small', sub));
+        nodes.push(card);
+      }
+    };
+    section('Calendar', feed.events.map((e) => [e.title, when(e)]));
+    section('To-do', feed.todos.map((t) => [t.title, t.due ? `due ${t.due}` : 'no date']));
+    nodes.push(el('small', `Google data from ${new Date(feed.updated_at * 1000).toLocaleString()}`));
+  }
+  $('feed').replaceChildren(...nodes);
+}
+
 // The order form is not rebuilt on refresh, so what you are typing stays.
 const auth = () => ({ Authorization: `Bearer ${localStorage.getItem('token')}` });
 
@@ -83,13 +106,15 @@ async function load() {
     if (r.status === 401) {
       localStorage.removeItem('token');
       $('app').replaceChildren();
+      renderFeed(null);
       $('order').hidden = true;
       $('reg').hidden = false;
       $('note').textContent = 'Not paired';
       return;
     }
     if (!r.ok) throw new Error();
-    const { snapshot, server_time: now } = await r.json();
+    const { snapshot, server_time: now, feed } = await r.json();
+    renderFeed(feed);
     if (!snapshot) { $('note').textContent = 'No status received from the Mac yet.'; return; }
     render(snapshot);
     renderProjects(snapshot.projects);

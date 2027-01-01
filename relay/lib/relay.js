@@ -15,6 +15,8 @@ const REQUEST_CODE_LEN = 6;
 const REQUESTS_PER_IP = 5;          // per 10 minutes
 const REQUESTS_TOTAL = 30;          // per 10 minutes, all addresses together
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const FEED_TTL = 24 * 3600;           // personal data is not kept longer than this
+const MAX_FEED = 30;
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -41,6 +43,17 @@ export function sanitize(s) {
   };
 }
 
+// Calendar and to-do summary: titles and times only. Anything else in the request is dropped.
+export function sanitizeFeed(f) {
+  return {
+    updated_at: Number.isInteger(f?.updated_at) ? f.updated_at : 0,
+    events: list(f?.events, MAX_FEED).map((e) => ({
+      title: text(e?.title, 80), start: text(e?.start, 30), end: text(e?.end, 30), all_day: e?.all_day === true,
+    })),
+    todos: list(f?.todos, MAX_FEED).map((t) => ({ title: text(t?.title, 80), due: text(t?.due, 10) })),
+  };
+}
+
 async function readJson(request) {
   const raw = await request.text();
   if (raw.length > MAX_BODY) return null;
@@ -56,6 +69,12 @@ export function makeRelay(store, env = process.env) {
   const isMac = (request) => {
     const secret = env.RELAY_MAC_TOKEN || '';
     if (secret.length < 32) return false;          // refuse to run with a weak or missing secret
+    return timingSafeEqual(Buffer.from(sha(bearer(request))), Buffer.from(sha(secret)));
+  };
+  // The feed script has its own secret: it may replace the feed and do nothing else.
+  const isFeed = (request) => {
+    const secret = env.RELAY_FEED_TOKEN || '';
+    if (secret.length < 32) return false;
     return timingSafeEqual(Buffer.from(sha(bearer(request))), Buffer.from(sha(secret)));
   };
   const deviceOf = async (request) => {
@@ -88,9 +107,23 @@ export function makeRelay(store, env = process.env) {
     },
 
     async getStatus(request) {
-      if (!(await deviceOf(request))) return reply(401, { error: 'unauthorized' });
+      const device = await deviceOf(request);
+      if (!device) return reply(401, { error: 'unauthorized' });
       const raw = await store('GET', 'status');
-      return reply(200, { snapshot: raw ? JSON.parse(raw) : null, server_time: Math.floor(Date.now() / 1000) });
+      const body = { snapshot: raw ? JSON.parse(raw) : null, server_time: Math.floor(Date.now() / 1000) };
+      if (JSON.parse(device).feed === true) {                   // only devices the owner switched on
+        const feed = await store('GET', 'feed');
+        body.feed = feed ? JSON.parse(feed) : null;
+      }
+      return reply(200, body);
+    },
+
+    async putFeed(request) {
+      if (!isFeed(request)) return reply(401, { error: 'unauthorized' });
+      const body = await readJson(request);
+      if (!body) return reply(400, { error: 'invalid_request' });
+      await store('SET', 'feed', JSON.stringify(sanitizeFeed(body)), 'EX', FEED_TTL);
+      return reply(200, { ok: true });
     },
 
     async pair(request) {
@@ -203,6 +236,15 @@ export function makeRelay(store, env = process.env) {
       const flat = await store('HGETALL', 'devices');
       const all = [];
       for (let i = 0; i < flat.length; i += 2) all.push({ hash: flat[i], ...JSON.parse(flat[i + 1]) });
+      if (request.method === 'PATCH') {                         // calendar and to-do on or off for one device
+        const id = new URL(request.url).searchParams.get('id');
+        const found = all.find((d) => d.id === id);
+        if (!found) return reply(404, { error: 'no_such_device' });
+        const feed = (await readJson(request))?.feed === true;
+        const { hash, ...device } = found;
+        await store('HSET', 'devices', hash, JSON.stringify({ ...device, feed }));
+        return reply(200, { id, feed });
+      }
       if (request.method === 'DELETE') {
         const id = new URL(request.url).searchParams.get('id');
         const found = all.find((d) => d.id === id);
@@ -217,7 +259,7 @@ export function makeRelay(store, env = process.env) {
       const seen = await store('HGETALL', 'seen');
       const at = {};
       for (let i = 0; i < seen.length; i += 2) at[seen[i]] = Number(seen[i + 1]);
-      return reply(200, { devices: all.map(({ id, name, hash }) => ({ id, name, last_seen: at[hash] || 0 })) });
+      return reply(200, { devices: all.map(({ id, name, hash, feed }) => ({ id, name, feed: feed === true, last_seen: at[hash] || 0 })) });
     },
   };
 }

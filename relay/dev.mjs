@@ -7,6 +7,7 @@ import { memoryStore } from './lib/store.js';
 const relay = makeRelay(memoryStore());
 const routes = {
   'GET /api/status': relay.getStatus, 'PUT /api/status': relay.putStatus,
+  'PUT /api/feed': relay.putFeed, 'POST /api/feed': relay.putFeed, 'PATCH /api/devices': relay.devices,
   'GET /api/orders': relay.orders, 'POST /api/orders': relay.orders, 'DELETE /api/orders': relay.orders,
   'POST /api/pair': relay.pair, 'POST /api/pair-request': relay.pairRequest,
   'POST /api/pair-approve': relay.pairApprove, 'POST /api/pair-poll': relay.pairPoll, 'POST /api/register': relay.register,

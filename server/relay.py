@@ -180,6 +180,21 @@ def revoke(device_id):
     return call(url, token, "DELETE", f"/api/devices?id={quote(device_id)}")
 
 
+def set_feed(device_id, on):
+    """Lets one device see the calendar and to-do summary, or stops it."""
+    url, token = settings()
+    return call(url, token, "PATCH", f"/api/devices?id={quote(device_id)}", {"feed": bool(on)})
+
+
+def feed_key():
+    """The secret for the Google script. It can only replace the feed, so the Mac token stays on the Mac."""
+    path = os.path.join(HOME, "feed-token")
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    if not os.path.exists(path):
+        _write_private(path, secrets.token_urlsafe(32))
+    return path
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--projects", default=os.path.join(HOME, "projects.yaml"))
@@ -191,10 +206,16 @@ def main(argv=None):
     sub.add_parser("pair").add_argument("--name", required=True)
     sub.add_parser("pair-approve").add_argument("code")
     sub.add_parser("devices")
+    sub.add_parser("feed-key")
+    p = sub.add_parser("feed")
+    p.add_argument("device_id")
+    p.add_argument("state", choices=("on", "off"))
     sub.add_parser("revoke").add_argument("device_id")
     a = ap.parse_args(argv)
     if a.cmd == "init":
         return init(a.url)
+    if a.cmd == "feed-key":
+        return print(f"Key in {feed_key()}. Use it as RELAY_FEED_TOKEN in Vercel and FEED_TOKEN in the script.")
     url, token = settings()
 
     if a.cmd == "pair":
@@ -208,6 +229,8 @@ def main(argv=None):
     elif a.cmd == "devices":
         for d in call(url, token, "GET", "/api/devices")["devices"]:
             print(d["id"], d["name"])
+    elif a.cmd == "feed":
+        print(set_feed(a.device_id, a.state == "on"))
     elif a.cmd == "revoke":
         print(call(url, token, "DELETE", f"/api/devices?id={quote(a.device_id)}"))
     else:

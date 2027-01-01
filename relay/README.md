@@ -121,6 +121,10 @@ From your own device:
 curl -X POST https://<your address>/api/orders -H "Authorization: Bearer <token>" -d '{"project":"app","text":"Fix the login page"}'
 ```
 
+## Calendar and to-do
+
+Optional: a script in your Google account can put your events and tasks on devices you choose. See [`../integrations/google/README.md`](../integrations/google/README.md).
+
 ## Manage devices
 
 **Remove a device** (for example a lost phone), which also removes its waiting orders. The dashboard's **Devices** page lists them with the time each last connected and has a **Remove** button. In the menu bar app: **Phone and devices → Paired devices (relay)**. In a terminal:
