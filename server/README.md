@@ -45,7 +45,9 @@ Only active projects count toward the totals. At most 50 issues and 50 PRs per r
 .venv/bin/python agents.py                 # opens in your browser; the menu bar app does this for you
 ```
 
-- **Projects:** add projects, change their status and see the three lists.
+- **Projects:** counts of tasks that need you, run, wait or are done; add projects, change their status, see the three lists (dashboard tasks and GitHub items) and the date of the last GitHub activity.
+- **Tasks:** see below.
+- **Devices:** devices paired with the relay, the most recently seen first. Switch calendar and to-do on per device, or remove one.
 - **Agents:** start `agy` or `claude` in a folder inside `~/github` (change with `--root`) and chat. Sessions running in your terminals are listed, view only. Only pick folders you trust.
 - **Plan** asks the agent not to change your project. **Edit files** lets it change files. Permission requests cannot be approved here; rules you already allowed in each CLI still apply.
 - Listens on `127.0.0.1` only and needs a secret link, new at each start. Reads orders from the relay when one is set up; agent sessions are not reachable from it. Chat history is kept in memory only.
@@ -56,7 +58,7 @@ Only active projects count toward the totals. At most 50 issues and 50 PRs per r
 ./build_app.sh        # makes "dist/AI Tasks.app" (needs Python 3.10+, e.g. Homebrew's)
 ```
 
-Move the app to `/Applications` and open it: the dashboard opens in your browser. Later, click the board-and-check icon in the menu bar and choose **Open AI Tasks**, or open the app again. The device status server and relay sender are under **Phone and devices**. **Start at login** starts it quietly (writes `~/Library/LaunchAgents/com.ai-tasks.menubar.plist`); if you move the app later, switch it on again. To change the icons, edit `make_icons.py` and run it with `.venv-app/bin/python`. The media worker is not included.
+Move the app to `/Applications` and open it: the dashboard opens in your browser. Later, click the board-and-check icon in the menu bar and choose **Open AI Tasks**, or open the app again. The device status server, relay sender, pairing and the list of paired devices are under **Phone and devices**. **Start at login** starts it quietly (writes `~/Library/LaunchAgents/com.ai-tasks.menubar.plist`); if you move the app later, switch it on again. To change the icons, edit `make_icons.py` and run it with `.venv-app/bin/python`. The media worker is not included.
 
 - Settings are in `~/.ai-tasks/app.json`, logs in `~/.ai-tasks/logs/`. The GitHub token goes in the Keychain and is not passed to agents. The relay token stays in `~/.ai-tasks/relay-token`.
 - Each user needs their own project list, GitHub access, relay, and `claude` or `agy` sign-in.

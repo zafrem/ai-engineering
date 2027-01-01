@@ -29,11 +29,22 @@ function collect_() {
   return { updated_at: Math.floor(now.getTime() / 1000), events, todos: todos.slice(0, MAX) };
 }
 
+// Says what is wrong with the two settings without writing a value into the log.
+function settings_(all) {
+  const url = (all.RELAY_URL || '').trim().replace(/\/+$/, '');
+  const token = (all.FEED_TOKEN || '').trim();
+  const problems = [];
+  if (!all.RELAY_URL) problems.push('RELAY_URL is missing');
+  else if (!/^https:\/\//.test(url)) problems.push('RELAY_URL does not start with https://');
+  if (!all.FEED_TOKEN) problems.push('FEED_TOKEN is missing');
+  else if (token.length < 32) problems.push(`FEED_TOKEN is only ${token.length} characters, the key has 43`);
+  if (!problems.length) return { url, token };
+  const names = Object.keys(all).map((n) => (n.length < 24 ? JSON.stringify(n) : `(a name of ${n.length} characters)`));
+  throw new Error(`${problems.join('; ')}. Script properties found: ${names.join(', ') || 'none'}`);
+}
+
 function send() {
-  const properties = PropertiesService.getScriptProperties();
-  const url = (properties.getProperty('RELAY_URL') || '').replace(/\/+$/, '');
-  const token = properties.getProperty('FEED_TOKEN');
-  if (!/^https:\/\//.test(url) || !token) throw new Error('Set RELAY_URL (https) and FEED_TOKEN in Script properties.');
+  const { url, token } = settings_(PropertiesService.getScriptProperties().getProperties());
   const feed = collect_();
   const response = UrlFetchApp.fetch(url + '/api/feed', {
     method: 'put', contentType: 'application/json', payload: JSON.stringify(feed),

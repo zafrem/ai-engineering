@@ -1,7 +1,8 @@
 # ai-engineering
 
-A personal work manager for one person on a Mac: see your projects, give work to AI agents (code and short
-videos), and have a separate verifier check it.
+A personal work manager for one person on a Mac: see your projects, give work to AI agents (code, short
+videos and blog posts), and have a separate verifier check it. From your phone or a small device you can see
+where the work stands and leave new orders.
 
 ## Quick start
 
@@ -17,6 +18,15 @@ A task goes down a timeline: Backlog → Curating → Planning → Executing →
 Deploying → Done. You approve the start and review the result; the server moves everything else.
 Nothing is committed or deployed.
 
+The dashboard:
+
+| View | Shows |
+| --- | --- |
+| Projects | How many tasks need you, are running, wait in the Backlog or are done; each project with its open items and last activity on GitHub |
+| Tasks | Tasks grouped by what they wait for, each with a progress bar over the stages |
+| Devices | Devices paired with your relay, when each last connected, what each may see, and **Remove** |
+| New agent | A `claude` or `agy` chat in one of your folders |
+
 ## What you need
 
 | For | Needed |
@@ -26,7 +36,8 @@ Nothing is committed or deployed.
 | GitHub status | `gh auth login`, or a read-only token in `TASKS_GITHUB_TOKEN` |
 | Menu bar app | Python 3.10 or later for the build |
 | Video | Google Chrome, ffmpeg, Gemini and Flow access (account in English, or Korean with `"ui_language": "ko"`) |
-| Phone access (optional) | your own Vercel account, see `relay/README.md` |
+| Phone and device access (optional) | your own Vercel account, see `relay/README.md` |
+| Calendar and to-do (optional) | the relay and a Google account |
 
 ## Your settings
 
@@ -42,6 +53,21 @@ Everything personal stays outside the repository, in `~/.ai-tasks/`.
 | Blog site, user, categories, checks | `<blog folder>/blog.json` (password only in the `WP_APP_PASSWORD` environment variable) |
 | Channel name, languages, website language, characters | `<video folder>/media.json` |
 
+## From outside (optional)
+
+Deploy `relay/` to your own Vercel account ([`relay/README.md`](relay/README.md)). The Mac only calls out; no
+port is opened.
+
+| You can, from a paired device | You cannot |
+| --- | --- |
+| See projects and the stage of each task | Start, approve or cancel a task |
+| Leave an order, which is filed in the Backlog | Run anything on the Mac |
+| See your calendar and to-do titles, if you switch it on for that device | Read mail |
+
+- Pair a phone with a one-time code, or a device without a keyboard by approving the code it shows.
+- Calendar and to-do come from a small script in your own Google account ([`integrations/google/README.md`](integrations/google/README.md)).
+- Titles of tasks, private-repository issues and events are stored on the relay. Pair only devices you trust, and remove the ones you no longer use.
+
 ## Layout
 
 | Path | Contents |
@@ -50,7 +76,7 @@ Everything personal stays outside the repository, in `~/.ai-tasks/`.
 | `workers/media/` | Video production worker |
 | `workers/blog/`, `templates/blog-project/` | Blog posts: format, checks, WordPress draft upload |
 | `templates/video-project/` | Folder layout and file formats for a video project |
-| `relay/` | Optional Vercel relay: status on a phone, and orders into the Backlog |
+| `relay/` | Optional Vercel relay: status, orders and calendar on your devices |
 | `integrations/google/` | Optional script: calendar and to-do titles on your devices |
 | `.claude/skills/work-evidence/` | The evidence rules agents follow before saying work is done |
 | `docs/SRS.md` | Requirements, including what is not built yet |

@@ -12,9 +12,26 @@ Devices never sign in to Google. No Mac needs to be on. Mail is not included.
 3. [script.google.com](https://script.google.com) → **New project**.
    - **Project Settings** → turn on "Show appsscript.json manifest file in editor".
    - Replace `Code.gs` and `appsscript.json` with the two files in this folder. Set your `timeZone`.
-   - **Project Settings → Script properties:** `RELAY_URL` = your relay address, `FEED_TOKEN` = the value from step 1.
-4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar and tasks, and to call your relay. The script is yours, so Google shows an "unverified app" notice.
+   - **Project Settings** (gear icon) → **Script Properties** at the bottom → add the two below → **Save script properties**. The names are typed as they are; your address and key go in **Value**, never in the code.
+
+     | Property | Value |
+     |---|---|
+     | `RELAY_URL` | `https://<your address>` |
+     | `FEED_TOKEN` | the key from step 1 (43 characters) |
+4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar and tasks, and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
 5. In the dashboard, open **Devices** and tick **Calendar & to-do** for each device that may see them (off by default). Or: `relay.py feed <device_id> on`.
+
+## If it does not work
+
+| You see | Fix |
+|---|---|
+| `RELAY_URL is missing` or `FEED_TOKEN is missing` | Add the property and press **Save script properties**. The message lists the names it found |
+| `The relay answered 401` | `FEED_TOKEN` differs from `RELAY_FEED_TOKEN` in Vercel, or you did not redeploy |
+| `The relay answered 404` | `RELAY_URL` is not your relay |
+| "Google account access is required" | Run again and allow every permission |
+| The script succeeds, the device shows nothing | Tick **Calendar & to-do** for that device, then reload the page |
+
+The `%` that a terminal shows after the key is not part of it; `pbcopy` leaves it out.
 
 ## Stop
 

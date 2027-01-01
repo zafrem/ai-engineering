@@ -76,7 +76,7 @@ test('the Google script sends what the relay expects', async () => {
       Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
       Tasks: { list: () => ({ items: [{ title: 'Someday' }, { title: 'Pay tax', due: '2099-01-10T00:00:00.000Z' }] }) },
     },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED })[k] }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ RELAY_URL: 'https://r.example/', FEED_TOKEN: FEED }) }) },
     UrlFetchApp: { fetch: (url, options) => { sent = { url, options }; return { getResponseCode: () => 200 }; } },
   };
   vm.runInNewContext(`${readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8')}\nsend();`, context);
@@ -89,4 +89,20 @@ test('the Google script sends what the relay expects', async () => {
   const { feed } = await status();
   assert.deepEqual(feed.events.map((e) => [e.title, e.all_day]), [['Standup', false], ['Busy', true]]);
   assert.deepEqual(feed.todos, [{ title: 'Pay tax', due: '2099-01-10' }, { title: 'Someday', due: '' }]);
+});
+
+test('the Google script says which setting is wrong without showing a value', () => {
+  const check = (all) => {
+    const context = { console, all };
+    try {
+      vm.runInNewContext(`${readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8')}\nsettings_(all);`, context);
+    } catch (e) { return e.message; }
+    return '';
+  };
+  assert.match(check({}), /RELAY_URL is missing; FEED_TOKEN is missing.*none/);
+  const swapped = check({ [FEED]: 'https://r.example', 'RELAY_URL ': 'x' });
+  assert.match(swapped, /a name of 40 characters.*"RELAY_URL "/);
+  assert.equal(swapped.includes(FEED), false);
+  assert.match(check({ RELAY_URL: 'r.example', FEED_TOKEN: 'short' }), /https.*only 5 characters/);
+  assert.equal(check({ RELAY_URL: 'https://r.example', FEED_TOKEN: FEED }), '');
 });
