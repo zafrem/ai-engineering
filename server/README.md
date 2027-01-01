@@ -47,7 +47,7 @@ Only active projects count toward the totals. At most 50 issues and 50 PRs per r
 
 - **Projects:** counts of tasks that need you, run, wait or are done; add projects, change their status, see the three lists (dashboard tasks and GitHub items) and the date of the last GitHub activity.
 - **Tasks:** see below.
-- **Devices:** devices paired with the relay, the most recently seen first. Switch calendar and to-do on per device, or remove one.
+- **Devices:** devices paired with the relay, the most recently seen first. Switch calendar and to-do, mail and completing to-dos on per device, or remove one.
 - **Agents:** start `agy` or `claude` in a folder inside `~/github` (change with `--root`) and chat. Sessions running in your terminals are listed, view only. Only pick folders you trust.
 - **Plan** asks the agent not to change your project. **Edit files** lets it change files. Permission requests cannot be approved here; rules you already allowed in each CLI still apply.
 - Listens on `127.0.0.1` only and needs a secret link, new at each start. Reads orders from the relay when one is set up; agent sessions are not reachable from it. Chat history is kept in memory only.

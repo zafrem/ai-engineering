@@ -429,7 +429,7 @@ const ago = at => {                                  // last time the device cal
 let confirming = null;                              // the device whose Remove was pressed once
 async function loadDevices() {
   const {configured, devices} = await api('/api/devices');
-  const rows = devices.map(d => [d.id, d.name, ago(d.last_seen), d.feed, d.mail]);
+  const rows = devices.map(d => [d.id, d.name, ago(d.last_seen), d.feed, d.mail, d.done]);
   if (!changed('devices', [configured, rows, confirming])) return;
   $('device-list').replaceChildren(...(devices.length ? devices.map(d => {
     const now = ago(d.last_seen) === 'connected now';
@@ -447,7 +447,7 @@ async function loadDevices() {
       label.append(box, ' ' + text);
       return label;
     };
-    head.append(el('h2', d.name), el('small', d.id, 'grow'), allow('feed', 'Calendar & to-do'), allow('mail', 'Mail'), el('span', ago(d.last_seen), 'chip' + (now ? ' done' : '')), remove);
+    head.append(el('h2', d.name), el('small', d.id, 'grow'), allow('feed', 'Calendar & to-do'), allow('mail', 'Mail'), allow('done', 'Complete to-dos'), el('span', ago(d.last_seen), 'chip' + (now ? ' done' : '')), remove);
     c.style.cursor = 'default'; c.style.opacity = 1;
     c.append(head);
     return c;

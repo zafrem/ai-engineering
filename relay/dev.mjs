@@ -11,6 +11,7 @@ const routes = {
   'GET /api/orders': relay.orders, 'POST /api/orders': relay.orders, 'DELETE /api/orders': relay.orders,
   'POST /api/pair': relay.pair, 'POST /api/pair-request': relay.pairRequest,
   'POST /api/pair-approve': relay.pairApprove, 'POST /api/pair-poll': relay.pairPoll, 'POST /api/register': relay.register,
+  'GET /api/done': relay.done, 'POST /api/done': relay.done, 'DELETE /api/done': relay.done,
   'GET /api/devices': relay.devices, 'DELETE /api/devices': relay.devices,
 };
 const files = { '/': ['index.html', 'text/html'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'] };

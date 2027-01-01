@@ -64,6 +64,7 @@ port is opened.
 | See an English sentence or question, from your own sheet |  |
 | Leave an order, which is filed in the Backlog | Run anything on the Mac |
 | See your calendar, to-do and unread mail titles, if you switch them on for that device | Read mail bodies, or send anything |
+| Mark a to-do completed, if you allow that for the device | Add, edit or delete to-dos or events |
 
 - Pair a phone with a one-time code, or a device without a keyboard by approving the code it shows.
 - Calendar, to-do and mail titles come from a small script in your own Google account ([`integrations/google/README.md`](integrations/google/README.md)).

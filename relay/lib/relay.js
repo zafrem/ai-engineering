@@ -1,6 +1,7 @@
 // The relay is a mailbox (SRS "Remote Access"). It stores a status snapshot and device token hashes.
 // It runs no task. Devices may leave orders, which the
-// Mac only files in its Backlog: nothing is started from here.
+// Mac only files in its Backlog: nothing is started from here. A device the owner allows may also ask
+// for a to-do to be completed; the owner's Google script does that.
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const MAX_BODY = 200_000;
@@ -21,6 +22,7 @@ const MAX_MAIL = 15;
 const MAX_SENTENCES = 30;
 const SENTENCE_SECONDS = 600;         // the one shown changes this often
 const hours = (h) => Array.isArray(h) && h.length === 2 && h.every(Number.isInteger) && h[0] >= 0 && h[0] < h[1] && h[1] <= 24;
+const DONE_TTL = 24 * 3600;            // a request the script never collects is forgotten
 const FEED_LISTS = ['events', 'todos', 'mail'];
 const LISTS = ['in_progress', 'todo', 'pending_approval'];
 
@@ -61,7 +63,7 @@ export function sanitizeFeed(f) {
       until: Number.isInteger(e?.until) ? e.until : 0,      // when it ends, seconds
     })),
     todos: list(f?.todos, MAX_FEED).map((t) => ({
-      title: text(t?.title, 80), due: text(t?.due, 10), until: Number.isInteger(t?.until) ? t.until : 0,
+      id: text(t?.id, 200), title: text(t?.title, 80), due: text(t?.due, 10), until: Number.isInteger(t?.until) ? t.until : 0,
     })),
     mail: list(f?.mail, MAX_MAIL).map((m) => ({
       from: text(m?.from, 40), title: text(m?.title, 80),
@@ -144,7 +146,42 @@ export function makeRelay(store, env = process.env) {
     return orders.sort((a, b) => a.created - b.created);
   };
 
+  // To-dos that devices asked to complete and the script has not done yet: {id: {at, device_id}}.
+  const wanted = async () => {
+    const flat = await store('HGETALL', 'done');
+    const limit = Math.floor(Date.now() / 1000) - DONE_TTL;
+    const all = {};
+    for (let i = 0; i < flat.length; i += 2) {
+      const entry = JSON.parse(flat[i + 1]);
+      if (entry.at < limit) await store('HDEL', 'done', flat[i]);
+      else all[flat[i]] = entry;
+    }
+    return all;
+  };
+
   return {
+    // A device asks (POST), the Google script collects (GET) and reports each one finished (DELETE).
+    async done(request) {
+      if (request.method === 'GET' || request.method === 'DELETE') {
+        if (!isFeed(request)) return reply(401, { error: 'unauthorized' });
+        if (request.method === 'GET') return reply(200, { ids: Object.keys(await wanted()) });
+        const id = new URL(request.url).searchParams.get('id') || '';
+        await store('HDEL', 'done', id);
+        return reply(200, { removed: id });
+      }
+      const device = await deviceOf(request);
+      if (!device) return reply(401, { error: 'unauthorized' });
+      const allowed = JSON.parse(device);
+      if (allowed.feed !== true || allowed.done !== true) return reply(403, { error: 'not_allowed' });
+      const body = await readJson(request);
+      const id = typeof body?.id === 'string' ? body.id : '';
+      const stored = await store('GET', 'feed');
+      const known = id && stored && (JSON.parse(stored).todos || []).some((t) => t.id === id);   // only a listed to-do
+      if (!known) return reply(404, { error: 'no_such_todo' });
+      await store('HSET', 'done', id, JSON.stringify({ at: Math.floor(Date.now() / 1000), device_id: allowed.id }));
+      return reply(202, { status: 'waiting' });
+    },
+
     async putStatus(request) {
       if (!isMac(request)) return reply(401, { error: 'unauthorized' });
       const body = await readJson(request);
@@ -169,7 +206,11 @@ export function makeRelay(store, env = process.env) {
           const feed = dropPast(before);
           if (size(feed) < size(before)) await store('SET', 'feed', JSON.stringify(feed), 'KEEPTTL');   // delete them here too
           body.feed = { updated_at: feed.updated_at };
-          if (allowed.feed === true) Object.assign(body.feed, { events: feed.events, todos: feed.todos, ...(feed.tz === undefined ? {} : { tz: feed.tz }) });
+          if (allowed.feed === true) {
+            const waiting = await wanted();
+            const todos = feed.todos.map((t) => (waiting[t.id] ? { ...t, done: true } : t));     // asked, not yet done
+            Object.assign(body.feed, { events: feed.events, todos, can_complete: allowed.done === true, ...(feed.tz === undefined ? {} : { tz: feed.tz }) });
+          }
           if (allowed.mail === true) body.feed.mail = feed.mail;
         }
       }
@@ -300,11 +341,11 @@ export function makeRelay(store, env = process.env) {
         if (!found) return reply(404, { error: 'no_such_device' });
         const body = await readJson(request);
         const { hash, ...device } = found;
-        for (const key of ['feed', 'mail']) {                   // only what is named changes
+        for (const key of ['feed', 'mail', 'done']) {                   // only what is named changes
           if (typeof body?.[key] === 'boolean') device[key] = body[key];
         }
         await store('HSET', 'devices', hash, JSON.stringify(device));
-        return reply(200, { id, feed: device.feed === true, mail: device.mail === true });
+        return reply(200, { id, feed: device.feed === true, mail: device.mail === true, done: device.done === true });
       }
       if (request.method === 'DELETE') {
         const id = new URL(request.url).searchParams.get('id');
@@ -315,12 +356,15 @@ export function makeRelay(store, env = process.env) {
         for (const order of await pending()) {                    // a removed device's orders go too
           if (order.device_id === id) await store('HDEL', 'orders', order.id);
         }
+        for (const [todo, entry] of Object.entries(await wanted())) {
+          if (entry.device_id === id) await store('HDEL', 'done', todo);
+        }
         return reply(200, { revoked: id });
       }
       const seen = await store('HGETALL', 'seen');
       const at = {};
       for (let i = 0; i < seen.length; i += 2) at[seen[i]] = Number(seen[i + 1]);
-      return reply(200, { devices: all.map(({ id, name, hash, feed, mail }) => ({ id, name, feed: feed === true, mail: mail === true, last_seen: at[hash] || 0 })) });
+      return reply(200, { devices: all.map(({ id, name, hash, feed, mail, done }) => ({ id, name, feed: feed === true, mail: mail === true, done: done === true, last_seen: at[hash] || 0 })) });
     },
   };
 }

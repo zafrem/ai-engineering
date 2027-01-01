@@ -1,4 +1,5 @@
 // Sends your calendar, to-do and unread mail titles to your own relay. What is past is not sent. Runs in your Google account (Apps Script).
+// The only thing it changes: a to-do is marked completed when you press Done on a device you allowed.
 // Script properties: RELAY_URL (https://<your address>), FEED_TOKEN and, for sentences, SHEET_ID.
 const DAYS = 1;          // today and this many days after it: 1 = today and tomorrow
 const MAX = 30;
@@ -147,7 +148,7 @@ function collect_() {
       const due = t.due ? t.due.slice(0, 10) : '';
       const [y, m, d] = due.split('-').map(Number);
       const until = due ? dayAfter(new Date(y, m - 1, d)) : 0;
-      if (t.title && (!due || until > seconds(now))) todos.push({ title: t.title, due, until });   // not overdue
+      if (t.title && (!due || until > seconds(now))) todos.push({ id: `${list.id}:${t.id}`, title: t.title, due, until });   // not overdue
     }
   }
   todos.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));       // dated ones first
@@ -168,8 +169,29 @@ function settings_(all) {
   throw new Error(`${problems.join('; ')}. Script properties found: ${names.join(', ') || 'none'}`);
 }
 
+// Completes the to-dos that devices asked for. A failure is retried next time and never stops the sending.
+function complete_(url, token) {
+  const options = { headers: { Authorization: 'Bearer ' + token }, followRedirects: false, muteHttpExceptions: true };
+  try {
+    const response = UrlFetchApp.fetch(url + '/api/done', { ...options, method: 'get' });
+    if (response.getResponseCode() !== 200) return;
+    for (const id of JSON.parse(response.getContentText()).ids || []) {
+      const [list, task] = id.split(':');
+      try {
+        Tasks.Tasks.patch({ status: 'completed' }, list, task);
+        UrlFetchApp.fetch(url + '/api/done?id=' + encodeURIComponent(id), { ...options, method: 'delete' });
+      } catch (error) {
+        console.warn('A to-do could not be completed: ' + error.message);
+      }
+    }
+  } catch (error) {
+    console.warn('Completed to-dos could not be read: ' + error.message);
+  }
+}
+
 function send() {
   const { url, token } = settings_(PropertiesService.getScriptProperties().getProperties());
+  complete_(url, token);                     // first, so the list sent below is already current
   const feed = collect_();
   Object.assign(feed, { sentences: sentences_(PropertiesService.getScriptProperties(), new Date()), sentence_hours: SENTENCE_HOURS });
   const response = UrlFetchApp.fetch(url + '/api/feed', {

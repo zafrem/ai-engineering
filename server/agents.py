@@ -379,7 +379,7 @@ def make_handler(manager, token, board=None, projects_file=None, checks=None, wo
                     return self.send(400, {"error": str(ex)})
             if len(parts) == 4 and parts[:2] == ["api", "devices"] and parts[3] == "feed":
                 try:
-                    return self.send(200, relay.set_access(parts[2], **{k: body[k] is True for k in ("feed", "mail") if k in body}))
+                    return self.send(200, relay.set_access(parts[2], **{k: body[k] is True for k in ("feed", "mail", "done") if k in body}))
                 except SystemExit as ex:
                     return self.send(409, {"error": str(ex)})
                 except Exception as ex:

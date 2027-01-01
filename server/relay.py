@@ -181,7 +181,7 @@ def revoke(device_id):
 
 
 def set_access(device_id, **what):
-    """What one device may see: feed=True/False (calendar and to-do), mail=True/False."""
+    """What one device may see, feed=True/False (calendar and to-do) and mail=True/False, and whether it may complete to-dos, done=True/False."""
     url, token = settings()
     return call(url, token, "PATCH", f"/api/devices?id={quote(device_id)}", {k: bool(v) for k, v in what.items()})
 
@@ -207,7 +207,7 @@ def main(argv=None):
     sub.add_parser("pair-approve").add_argument("code")
     sub.add_parser("devices")
     sub.add_parser("feed-key")
-    for what in ("feed", "mail"):
+    for what in ("feed", "mail", "done"):
         p = sub.add_parser(what)
         p.add_argument("device_id")
         p.add_argument("state", choices=("on", "off"))
@@ -230,7 +230,7 @@ def main(argv=None):
     elif a.cmd == "devices":
         for d in call(url, token, "GET", "/api/devices")["devices"]:
             print(d["id"], d["name"])
-    elif a.cmd in ("feed", "mail"):
+    elif a.cmd in ("feed", "mail", "done"):
         print(set_access(a.device_id, **{a.cmd: a.state == "on"}))
     elif a.cmd == "revoke":
         print(call(url, token, "DELETE", f"/api/devices?id={quote(a.device_id)}"))

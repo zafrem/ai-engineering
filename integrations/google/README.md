@@ -2,6 +2,7 @@
 
 A small Google Apps Script in **your own account** sends event, task and unread mail titles to your relay every 10 minutes.
 Devices never sign in to Google. No Mac needs to be on.
+The script changes one thing only: it marks a task completed when you press **Done** on a device you allowed.
 
 **What is stored on the relay**, for up to 24 hours:
 
@@ -26,8 +27,15 @@ No mail bodies or addresses, no event descriptions, guests or places. Events mar
      |---|---|
      | `RELAY_URL` | `https://<your address>` |
      | `FEED_TOKEN` | the key from step 1 (43 characters) |
-4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar, tasks and mail headers, and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos and K mails to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
+4. In the editor choose the function `install` and press **Run**. Google asks you to allow read access to calendar and mail headers, **write access to tasks** (used only to mark one completed; the permission itself would also allow editing and deleting), and to call your relay. The script is yours, so Google shows an "unverified app" notice (**Advanced → Go to … (unsafe)**); tick all the permissions. A log line `Sent N events and M to-dos and K mails to …` means it worked. Do not "Deploy" the script: the timer is all it needs.
 5. In the dashboard, open **Devices** and tick **Calendar & to-do** and **Mail** for each device that may see them (both off by default). Or: `relay.py feed <device_id> on`, `relay.py mail <device_id> on`.
+6. To complete tasks from a device, also tick **Complete to-dos** (off by default; it needs **Calendar & to-do** too). Or: `relay.py done <device_id> on`.
+
+## Completing a to-do
+
+Press **Done** twice on the device. The task shows "completing…" until the script's next run, at most 10 minutes later, then leaves the list. A wrong one can be un-ticked in Google Tasks. A request the script never collects is dropped after 24 hours.
+
+A device of your own, such as an ESP32, reads `feed.todos[].id` from `GET /api/status` and sends `POST /api/done` with `{"id": "..."}` and its device token. `feed.can_complete` says whether it may.
 
 ## English sentences (optional)
 

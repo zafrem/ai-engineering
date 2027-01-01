@@ -37,6 +37,24 @@ function renderSentence(sentence) {
   $('sentence').replaceChildren(card);
 }
 
+let confirming;                       // the to-do whose Done was pressed once
+
+// Pressed twice, so a stray touch completes nothing.
+function doneButton(todo) {
+  if (todo.done) return el('small', ' · completing…');
+  const button = el('button', confirming === todo.id ? 'Really done?' : 'Done');
+  button.type = 'button';
+  button.onclick = async () => {
+    if (confirming !== todo.id) { confirming = todo.id; button.textContent = 'Really done?'; return; }
+    confirming = null;
+    button.disabled = true;
+    const r = await fetch('/api/done', { method: 'POST', headers: auth(), body: JSON.stringify({ id: todo.id }) }).catch(() => null);
+    if (r?.status === 202) load();
+    else { button.disabled = false; button.textContent = 'Not sent. Try again'; }
+  };
+  return button;
+}
+
 // Calendar, to-do and mail, each present only when the Mac switched it on for this device.
 function renderFeed(feed) {
   const nodes = [];
@@ -47,14 +65,15 @@ function renderFeed(feed) {
     const section = (title, rows) => {
       nodes.push(el('h3', title));
       if (!rows.length) nodes.push(el('small', 'Nothing'));
-      for (const [main, sub] of rows) {
+      for (const [main, sub, extra] of rows) {
         const card = el('div', '', 'card');
         card.append(el('span', main), el('br'), el('small', sub));
+        if (extra) card.append(' ', extra);
         nodes.push(card);
       }
     };
     if (feed.events) section('Calendar', feed.events.map((e) => [e.title, when(e)]));
-    if (feed.todos) section('To-do', feed.todos.map((t) => [t.title, t.due ? `due ${t.due}` : 'no date']));
+    if (feed.todos) section('To-do', feed.todos.map((t) => [t.title, t.due ? `due ${t.due}` : 'no date', feed.can_complete && t.id ? doneButton(t) : null]));
     if (feed.mail) {
       section('Unread mail today', feed.mail.map((m) => [m.title,
         `${m.from} · ${new Date(m.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`]));

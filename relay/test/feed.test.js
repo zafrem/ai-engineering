@@ -80,7 +80,7 @@ test('the Google script sends what the relay expects', async () => {
   await allow(true);
   let sent;
   const context = {
-    console: { log: () => {} },
+    console: { log: () => {}, warn: () => {} },
     Calendar: {
       CalendarList: { list: () => ({ items: [
         { id: 'mine', summary: 'Mine', selected: true, accessRole: 'owner' },
@@ -203,4 +203,65 @@ test('one sentence every 10 minutes between 8:00 and 21:00, none at night, witho
   assert.notEqual((await at(8, 10)).text, first.text);
   assert.ok(await at(20, 59));
   for (const [h, m] of [[21, 0], [23, 30], [7, 59]]) assert.equal(await at(h, m), undefined, `${h}:${m}`);
+});
+
+test('an allowed device completes a listed to-do through the Google script', async () => {
+  const { relay, device, status } = await setup();
+  const allow = (what) => relay.devices(req('PATCH', MAC, what, `/api/devices?id=${device.device_id}`));
+  const ask = (id, token = device.token) => relay.done(req('POST', token, { id }));
+  const open = new Map([['t1', 'Pay tax'], ['t2', 'Call']]);
+  const patched = [];
+  const context = {
+    console: { log: () => {}, warn: () => {} },
+    Calendar: { CalendarList: { list: () => ({ items: [] }) } },
+    Tasks: {
+      Tasklists: { list: () => ({ items: [{ id: 'l1' }] }) },
+      Tasks: {
+        list: () => ({ items: [...open].map(([id, title]) => ({ id, title })) }),
+        patch: (change, list, task) => { patched.push([change.status, list, task]); open.delete(task); },
+      },
+    },
+    PropertiesService: { getScriptProperties: () => ({ getProperties: () => ({ RELAY_URL: 'https://r.example', FEED_TOKEN: FEED }), getProperty: () => null }) },
+    requests: [],
+    UrlFetchApp: {},
+  };
+  // UrlFetchApp is synchronous in Apps Script: replay the script's calls against the relay between two runs.
+  let waiting = [];
+  context.UrlFetchApp.fetch = (url, options) => {
+    context.requests.push({ url, options });
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ ids: waiting }) };
+  };
+  vm.createContext(context);
+  vm.runInContext(readFileSync(new URL('../../integrations/google/Code.gs', import.meta.url), 'utf8'), context);
+  const run = async () => {
+    waiting = (await (await relay.done(req('GET', FEED))).json()).ids;
+    context.requests.length = 0;
+    vm.runInContext('send()', context);
+    for (const { url, options } of context.requests) {
+      const request = new Request(url, { method: options.method.toUpperCase(), headers: options.headers, body: options.payload });
+      const handler = url.includes('/api/done') ? relay.done : relay.putFeed;
+      assert.equal((await handler(request)).status, 200);
+    }
+  };
+  await run();
+
+  await allow({ feed: true });
+  assert.equal((await status()).feed.can_complete, false);
+  assert.equal((await ask('l1:t1')).status, 403);
+  await allow({ done: true });
+  assert.equal((await status()).feed.can_complete, true);
+  assert.equal((await ask('l1:nothing')).status, 404);                 // only what is listed
+  assert.equal((await ask('l1:t1', FEED)).status, 401);
+  assert.equal((await relay.done(req('GET', device.token))).status, 401);
+  assert.equal((await ask('l1:t1')).status, 202);
+  assert.deepEqual((await status()).feed.todos.map((t) => [t.title, t.done === true]), [['Pay tax', true], ['Call', false]]);
+
+  await run();
+  assert.deepEqual(patched, [['completed', 'l1', 't1']]);
+  assert.deepEqual((await status()).feed.todos.map((t) => t.title), ['Call']);
+  assert.deepEqual((await (await relay.done(req('GET', FEED))).json()).ids, []);
+
+  await ask('l1:t2');
+  await relay.devices(req('DELETE', MAC, null, `/api/devices?id=${device.device_id}`));
+  assert.deepEqual((await (await relay.done(req('GET', FEED))).json()).ids, []);   // a removed device's request goes too
 });
