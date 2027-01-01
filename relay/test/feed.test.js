@@ -81,10 +81,16 @@ test('the Google script sends what the relay expects', async () => {
   let sent;
   const context = {
     console: { log: () => {} },
-    Calendar: { Events: { list: () => ({ items: [
-      { summary: 'Standup', start: { dateTime: '2099-01-04T10:00:00+09:00' }, end: { dateTime: '2099-01-04T10:15:00+09:00' } },
-      { summary: 'Doctor', visibility: 'private', start: { date: '2099-01-05' }, end: { date: '2099-01-06' } },
-    ] }) } },
+    Calendar: {
+      CalendarList: { list: () => ({ items: [
+        { id: 'mine', summary: 'Mine', selected: true, accessRole: 'owner' },
+        { id: 'shared', summary: 'Shared with me', selected: true, accessRole: 'writer' },
+      ] }) },
+      Events: { list: (id) => ({ items: id === 'shared' ? [{ summary: 'Not mine', start: { dateTime: '2099-01-04T09:00:00+09:00' }, end: { dateTime: '2099-01-04T09:30:00+09:00' } }] : [
+        { summary: 'Standup', start: { dateTime: '2099-01-04T10:00:00+09:00' }, end: { dateTime: '2099-01-04T10:15:00+09:00' } },
+        { summary: 'Doctor', visibility: 'private', start: { date: '2099-01-05' }, end: { date: '2099-01-06' } },
+      ] }) },
+    },
     Gmail: { Users: { Messages: {
       list: () => ({ messages: [{ id: 'new' }, { id: 'code' }, { id: 'old' }] }),
       get: (me, id) => ({
@@ -112,6 +118,8 @@ test('the Google script sends what the relay expects', async () => {
   const { feed } = await status();
   assert.deepEqual(feed.events.map((e) => [e.title, e.all_day]), [['Standup', false], ['Busy', true]]);
   assert.deepEqual(feed.todos.map((t) => [t.title, t.due]), [['Pay tax', '2099-01-10'], ['Someday', '']]);
+  assert.equal(sent.options.payload.includes('Not mine'), false);   // a calendar shared with the owner is not read
+  assert.equal(typeof feed.tz, 'number');                       // the owner's UTC offset travels along
   assert.equal('mail' in feed, false);                          // calendar was allowed, mail was not
   await relay.devices(req('PATCH', MAC, { mail: true }, `/api/devices?id=${device.device_id}`));
   const { mail } = (await status()).feed;
@@ -134,4 +142,15 @@ test('the Google script says which setting is wrong without showing a value', ()
   assert.equal(swapped.includes(FEED), false);
   assert.match(check({ RELAY_URL: 'r.example', FEED_TOKEN: 'short' }), /https.*only 5 characters/);
   assert.equal(check({ RELAY_URL: 'https://r.example', FEED_TOKEN: FEED }), '');
+});
+
+test('the time zone offset is kept so a device can tell today from tomorrow', async () => {
+  const { relay, status, allow } = await setup();
+  await allow(true);
+  await relay.putFeed(req('PUT', FEED, { updated_at: 1, tz: 540, events: [], todos: [] }));
+  assert.equal((await status()).feed.tz, 540);
+  await relay.putFeed(req('PUT', FEED, { updated_at: 2, tz: 99999, events: [], todos: [] }));     // nonsense is dropped
+  assert.equal('tz' in (await status()).feed, false);
+  await relay.putFeed(req('PUT', FEED, { updated_at: 3, tz: 'x', events: [], todos: [] }));
+  assert.equal('tz' in (await status()).feed, false);
 });

@@ -1,8 +1,9 @@
 // Sends your calendar, to-do and unread mail titles to your own relay. What is past is not sent. Runs in your Google account (Apps Script).
 // Script properties: RELAY_URL (https://<your address>) and FEED_TOKEN.
-const DAYS = 7;          // today and the next days
+const DAYS = 1;          // today and this many days after it: 1 = today and tomorrow
 const MAX = 30;
 const MAX_MAIL = 15;     // unread mail received today
+const SKIP_CALENDARS = null;   // e.g. /old|archive/i to leave some of your own calendars out. Default: every calendar you own that is ticked
 const SECRET = /인증|verification|verify|one.?time|\bOTP\b|\bcode\b|password|비밀번호/i;
 
 const seconds = (date) => Math.floor(date.getTime() / 1000);
@@ -29,21 +30,45 @@ function mail_(today) {
   return out;
 }
 
-// The trailing underscore keeps this out of the editor's Run list: it only reads, it sends nothing.
-function collect_() {
-  const now = new Date();
-  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const to = new Date(from.getTime() + (DAYS + 1) * 24 * 3600 * 1000);
-  const found = Calendar.Events.list('primary', {
-    timeMin: now.toISOString(), timeMax: to.toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: MAX,
-  }).items || [];
-  const events = found.filter((e) => e.status !== 'cancelled').map((e) => ({
+// Events of every calendar you own that is ticked in Google Calendar (not only the first one), soonest first.
+// Calendars shared with you, and holiday or birthday calendars, are not yours (accessRole is not 'owner') and are left out.
+// One calendar that cannot be read is skipped, the others are still sent. Declined events are left out.
+function events_(now, to) {
+  const calendars = (Calendar.CalendarList.list({ minAccessRole: 'owner', maxResults: 100 }).items || [])
+    .filter((c) => c.selected === true && c.accessRole === 'owner' && !(SKIP_CALENDARS && SKIP_CALENDARS.test(c.summaryOverride || c.summary || '')));
+  const start = (e) => new Date(e.start.dateTime || `${e.start.date}T00:00:00`).getTime();
+  const all = [];
+  for (const calendar of calendars) {
+    let items = [];
+    try {
+      items = Calendar.Events.list(calendar.id, {
+        timeMin: now.toISOString(), timeMax: to.toISOString(), singleEvents: true, orderBy: 'startTime', maxResults: MAX,
+      }).items || [];
+    } catch (error) {
+      console.warn('A calendar could not be read and was skipped: ' + error.message);
+      continue;
+    }
+    for (const e of items) {
+      const me = (e.attendees || []).find((a) => a.self);
+      if (e.status === 'cancelled' || (me && me.responseStatus === 'declined')) continue;
+      all.push(e);
+    }
+  }
+  return all.sort((a, b) => start(a) - start(b)).slice(0, MAX).map((e) => ({
     title: e.visibility === 'private' || e.visibility === 'confidential' ? 'Busy' : e.summary || '(no title)',
     start: e.start.dateTime || e.start.date,
     end: e.end.dateTime || e.end.date,
     all_day: !e.start.dateTime,
     until: Math.floor(new Date(e.end.dateTime || `${e.end.date}T00:00:00`).getTime() / 1000),
   }));
+}
+
+// The trailing underscore keeps this out of the editor's Run list: it only reads, it sends nothing.
+function collect_() {
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const to = new Date(from.getTime() + (DAYS + 1) * 24 * 3600 * 1000);
+  const events = events_(now, to);
 
   const todos = [];
   for (const list of Tasks.Tasklists.list({ maxResults: 20 }).items || []) {
@@ -55,7 +80,7 @@ function collect_() {
     }
   }
   todos.sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));       // dated ones first
-  return { updated_at: Math.floor(now.getTime() / 1000), events, todos: todos.slice(0, MAX), mail: mail_(from) };
+  return { updated_at: Math.floor(now.getTime() / 1000), tz: -now.getTimezoneOffset(), events, todos: todos.slice(0, MAX), mail: mail_(from) };
 }
 
 // Says what is wrong with the two settings without writing a value into the log.

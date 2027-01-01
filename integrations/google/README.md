@@ -7,7 +7,7 @@ Devices never sign in to Google. No Mac needs to be on.
 
 | Item | Sent | Deleted when |
 |---|---|---|
-| Events (today and the next 7 days, at most 30) | title, start, end | it has ended |
+| Events of every calendar you own that is ticked in Google Calendar (today and tomorrow, at most 30 in all, soonest first) | title, start, end | it has ended |
 | Open tasks (at most 30) | title, due date | its due date is before today. Tasks without a date stay |
 | Unread inbox mail received today (at most 15) | sender's name, subject, time | the day is over |
 
@@ -45,6 +45,10 @@ The `%` that a terminal shows after the key is not part of it; `pbcopy` leaves i
 
 Delete the trigger (**Triggers** in the script editor) or the whole script. The relay forgets the data within 24 hours. To cut the script off at once, change `RELAY_FEED_TOKEN` and redeploy.
 
+## Which calendars
+
+Only calendars **you own** and have ticked in the left list of Google Calendar are read. Calendars that someone shared with you, and the holiday and birthday calendars, are left out, and so are events you declined. To hide one of your own calendars from devices, untick it there, or set `SKIP_CALENDARS` at the top of `Code.gs` (for example `/archive/i`, matched against the calendar's name). A calendar that cannot be read is skipped; the log says so.
+
 ## Change how much is sent
 
-`DAYS`, `MAX` and `MAX_MAIL` at the top of `Code.gs`.
+`DAYS` (1 = today and tomorrow), `MAX` and `MAX_MAIL` at the top of `Code.gs`.

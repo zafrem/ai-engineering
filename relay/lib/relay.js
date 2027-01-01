@@ -49,6 +49,8 @@ export function sanitize(s) {
 export function sanitizeFeed(f) {
   return {
     updated_at: Number.isInteger(f?.updated_at) ? f.updated_at : 0,
+    // The owner's UTC offset in minutes, so a device can tell "today" and "tomorrow" without knowing the time zone.
+    ...(Number.isInteger(f?.tz) && Math.abs(f.tz) <= 14 * 60 ? { tz: f.tz } : {}),
     events: list(f?.events, MAX_FEED).map((e) => ({
       title: text(e?.title, 80), start: text(e?.start, 30), end: text(e?.end, 30), all_day: e?.all_day === true,
       until: Number.isInteger(e?.until) ? e.until : 0,      // when it ends, seconds
@@ -143,7 +145,7 @@ export function makeRelay(store, env = process.env) {
           const feed = dropPast(before);
           if (size(feed) < size(before)) await store('SET', 'feed', JSON.stringify(feed), 'KEEPTTL');   // delete them here too
           body.feed = { updated_at: feed.updated_at };
-          if (allowed.feed === true) Object.assign(body.feed, { events: feed.events, todos: feed.todos });
+          if (allowed.feed === true) Object.assign(body.feed, { events: feed.events, todos: feed.todos, ...(feed.tz === undefined ? {} : { tz: feed.tz }) });
           if (allowed.mail === true) body.feed.mail = feed.mail;
         }
       }
