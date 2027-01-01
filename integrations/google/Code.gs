@@ -3,7 +3,8 @@
 const DAYS = 7;          // today and the next days
 const MAX = 30;
 
-function collect() {
+// The trailing underscore keeps this out of the editor's Run list: it only reads, it sends nothing.
+function collect_() {
   const now = new Date();
   const from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const to = new Date(from.getTime() + (DAYS + 1) * 24 * 3600 * 1000);
@@ -33,12 +34,14 @@ function send() {
   const url = (properties.getProperty('RELAY_URL') || '').replace(/\/+$/, '');
   const token = properties.getProperty('FEED_TOKEN');
   if (!/^https:\/\//.test(url) || !token) throw new Error('Set RELAY_URL (https) and FEED_TOKEN in Script properties.');
+  const feed = collect_();
   const response = UrlFetchApp.fetch(url + '/api/feed', {
-    method: 'put', contentType: 'application/json', payload: JSON.stringify(collect()),
+    method: 'put', contentType: 'application/json', payload: JSON.stringify(feed),
     headers: { Authorization: 'Bearer ' + token }, followRedirects: false, muteHttpExceptions: true,
   });
   const code = response.getResponseCode();
   if (code !== 200) throw new Error('The relay answered ' + code);
+  console.log(`Sent ${feed.events.length} events and ${feed.todos.length} to-dos to ${url}`);
 }
 
 // Run once: sends now and then every 10 minutes. Running it again does not add a second timer.

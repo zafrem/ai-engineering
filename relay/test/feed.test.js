@@ -67,6 +67,7 @@ test('the Google script sends what the relay expects', async () => {
   await allow(true);
   let sent;
   const context = {
+    console: { log: () => {} },
     Calendar: { Events: { list: () => ({ items: [
       { summary: 'Standup', start: { dateTime: '2099-01-04T10:00:00+09:00' }, end: { dateTime: '2099-01-04T10:15:00+09:00' } },
       { summary: 'Doctor', visibility: 'private', start: { date: '2099-01-05' }, end: { date: '2099-01-06' } },
